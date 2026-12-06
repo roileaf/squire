@@ -34,6 +34,16 @@ Omit `--lang` to detect the language per clip. Fixing the language is more accur
 
 When the GM presses Listen, the Foundry window sends campaign names (PCs, tokens, scenes, NPCs, journal titles); the server uses them as hotwords so names come out spelled right.
 
+### Start it automatically (Windows)
+
+`start-whisper.ps1` runs the server and restarts it if it stops, logging to `logs\whisper.log`. Set your model and language in `$serverArgs` at its top. To start it hidden whenever you log in, run this once in PowerShell from `bot\whisper`:
+
+```
+Register-ScheduledTask -TaskName 'Squire Whisper' -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Action (New-ScheduledTaskAction -Execute wscript.exe -Argument "`"$PWD\start-whisper-hidden.vbs`"") -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+```
+
+It keeps the model in GPU memory the whole time you're logged in. `Unregister-ScheduledTask 'Squire Whisper'` removes it.
+
 ## Docker (NVIDIA GPU)
 
 ```
