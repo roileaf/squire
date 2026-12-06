@@ -49,6 +49,13 @@ export function statusKey({ status, error, channels, channel } = {}) {
   ]);
 }
 
+const BOTTOM_SLACK = 24;
+
+/** Whether a scroll box is at (or within a line of) its bottom, so new lines should keep it there. */
+export function nearBottom({ scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = {}) {
+  return scrollHeight - scrollTop - clientHeight <= BOTTOM_SLACK;
+}
+
 /** 'rtl' when the first strong letter is Hebrew/Arabic, else 'ltr'. */
 export function textDir(text) {
   const m = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]|[֐-ࣿ]/.exec(String(text ?? ''));

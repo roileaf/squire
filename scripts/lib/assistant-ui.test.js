@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUICK_HINTS, quickQuery, quickRequest,statusKey, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary } from './assistant-ui.js';
+import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary } from './assistant-ui.js';
 
 test('quickQuery searches for the NPC, actor, scene and template words, not the key', () => {
   const q = quickQuery({ quick: 'npc', target: 'Old Bokken', actorName: 'Bokken', sceneName: 'Oleg\'s Trading Post' });
@@ -100,6 +100,13 @@ test('quickRequest sends the typed text with a preset button', () => {
 test('quickRequest needs a token for the NPC button and a known preset', () => {
   assert.deepEqual(quickRequest({ quick: 'npc', typed: 'x' }), { error: 'NoToken' });
   assert.equal(quickRequest({ quick: 'bogus', typed: 'x' }), null);
+});
+
+test('nearBottom is true at or close to the bottom, false when scrolled up', () => {
+  assert.equal(nearBottom({ scrollTop: 300, scrollHeight: 400, clientHeight: 100 }), true);
+  assert.equal(nearBottom({ scrollTop: 290, scrollHeight: 400, clientHeight: 100 }), true);
+  assert.equal(nearBottom({ scrollTop: 100, scrollHeight: 400, clientHeight: 100 }), false);
+  assert.equal(nearBottom({ scrollTop: 0, scrollHeight: 80, clientHeight: 100 }), true);
 });
 
 test('textDir follows the first strong letter', () => {

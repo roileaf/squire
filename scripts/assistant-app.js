@@ -1,7 +1,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext } from './assistant-gather.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -104,6 +104,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #summarising = false;
   #usage = { sent: 0, received: 0, session: 0 };
   #sources = '';
+  #linesFollow = true;
+  #linesScroll = 0;
 
   async _prepareContext() {
     const status = this.#status;
@@ -148,6 +150,15 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.parts.status?.querySelector('select[name="channel"]')?.addEventListener('change', (e) => {
         this.#channel = e.target.value;
       });
+      // The transcript follows the newest line unless the GM scrolled up to read; then it stays put.
+      const lines = this.parts.status?.querySelector('.squire-assistant-lines');
+      if (lines) {
+        lines.scrollTop = this.#linesFollow ? lines.scrollHeight : this.#linesScroll;
+        lines.addEventListener('scroll', () => {
+          this.#linesFollow = nearBottom(lines);
+          this.#linesScroll = lines.scrollTop;
+        }, { passive: true });
+      }
     }
     if (parts.includes('main')) {
       const main = this.parts.main;
