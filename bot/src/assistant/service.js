@@ -61,12 +61,22 @@ function groupNotes(notes, maxChars) {
   return groups;
 }
 
+const SUMMARY_HEADING_PAIR = /^(What happened|Places|Characters met|Decisions|Open threads|Improvised facts)[ \t]*\(([^)\n]+)\)[ \t]*:?[ \t]*$/gim;
+
 /** The summary is edited as plain text: drop Markdown bold and heading marks, turn star bullets into dashes. */
 function plainSummary(text) {
   return text
     .replace(/\*\*/g, '')
     .replace(/^#{1,6}[ \t]+/gm, '')
     .replace(/^([ \t]*)\*[ \t]+/gm, '$1- ')
+    // Clock times copied from the transcript ("(09:38)", "[20:00:01]", "ב-09:43", "at 21:15"); the prompt forbids them, small models add them anyway.
+    .replace(/[ \t]*[([][ \t]*\d{1,2}:\d{2}(?::\d{2})?[ \t]*[)\]]/g, '')
+    .replace(/[ \t]*(?:ב-?|בשעה[ \t]+|at[ \t]+|around[ \t]+)?\b\d{1,2}:\d{2}(?::\d{2})?\b/gi, '')
+    .replace(/^([ \t]*-)[ \t]+/gm, '$1 ')
+    // Single-star italics ("*a draft*"); star bullets were already turned into dashes above.
+    .replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s.,;:!?)]|$)/gm, '$1$2')
+    // "What happened (מה קרה)": keep only the translation of an English heading.
+    .replace(SUMMARY_HEADING_PAIR, (line, _en, own) => (/[^\x00-\x7F]/.test(own) ? own.trim() : line))
     // Hebrew vowel and cantillation marks (models add them at random); keeps maqaf, sof pasuq and letters.
     .replace(/[֑-ׇֽֿׁׂׅׄ]/g, '')
     .trim();

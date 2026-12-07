@@ -265,6 +265,13 @@ test('summary language line covers the headings too', () => {
   }
 });
 
+test('summary prompts ask for the headings in the language of the summary', () => {
+  const talk = '[10:00:00] Roi - DM: נכנסים לבקתה';
+  for (const p of [summaryPrompt(talk), summaryPartPrompt(talk, 1, 2), summaryMergePrompt(['a'], talk)]) {
+    assert.match(p.volatile, /translate(d)? (the|these) headings/i);
+  }
+});
+
 test('summary rules: exact numbers and places, nothing added, no niqqud', () => {
   assert.match(SUMMARY_SYSTEM_PROMPT, /numbers.*exactly/i);
   assert.match(SUMMARY_SYSTEM_PROMPT, /never add/i);

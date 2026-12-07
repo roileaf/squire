@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Update the bot.
+
+- Session summaries: section headings come out in the summary's language only (e.g. "מה קרה", not "What happened (מה קרה)"). Clock times copied from the table talk and stray `*italic*` stars are removed.
+
 ## 1.1.2
 
 Update the Foundry module and the bot.

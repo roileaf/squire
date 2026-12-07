@@ -612,6 +612,22 @@ test('summary output loses stray Markdown: bold, headings and star bullets', asy
   assert.equal(await assistant.summary('w1'), 'Draft\n\nPlaces:\n- the hut\n  - nested bold word\n- kept');
 });
 
+test('summary output loses clock times the model copied from the table talk', async () => {
+  const text = '- ברגע הסיום (09:38), הוחלט לקחת את קסטן.\n- הסשן הסתיים ב-09:43.\n- [20:00:01] אולג מדבר.\n- Ended at 21:15:30 sharp.\n- DC 23, 3 days, 20 bandits.';
+  const md = { provider: 'openai', async *ask() { yield text; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), '- ברגע הסיום, הוחלט לקחת את קסטן.\n- הסשן הסתיים.\n- אולג מדבר.\n- Ended sharp.\n- DC 23, 3 days, 20 bandits.');
+});
+
+test('summary output keeps only the translated heading and drops single-star italics', async () => {
+  const text = '*זוהי טיוטה.*\n\nWhat happened (מה קרה)\n- אולג מדבר.\n\nOpen threads (עניינים פתוחים)\n- *האייל* נעלם.\nPlaces (a list)';
+  const md = { provider: 'openai', async *ask() { yield text; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), 'זוהי טיוטה.\n\nמה קרה\n- אולג מדבר.\n\nעניינים פתוחים\n- האייל נעלם.\nPlaces (a list)');
+});
+
 test('part notes too long for one merge are merged in rounds first', async () => {
   const asked = [];
   const local = { provider: 'openai', async *ask(args) { asked.push(args); yield `N${asked.length}${'-'.repeat(120)}`; } };

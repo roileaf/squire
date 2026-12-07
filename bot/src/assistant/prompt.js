@@ -211,7 +211,8 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
   return { system: SYSTEM_PROMPT, stable: stableParts.join('\n\n'), story, volatile: volatileParts.join('\n\n') };
 }
 
-const SUMMARY_HEADINGS = 'What happened, Places, Characters met, Decisions, Open threads, Improvised facts';
+// The model keeps English headings in a Hebrew summary unless told to translate them.
+const SUMMARY_HEADINGS = 'What happened, Places, Characters met, Decisions, Open threads, Improvised facts (translate these headings into the language of the summary and write only the translation, without the English)';
 // The recap the GM reads first: the story of the session, not a list of facts.
 const RECAP_RULE = 'Under What happened, tell the events in order, as the story of the session (who did what, where, and how it turned out); it is the longest section.';
 
