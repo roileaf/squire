@@ -2,6 +2,7 @@ import { DiceError, rollFormula } from './dice.js';
 import { resolveActor, findRollable, listRollables, previewChoices, rollablesOf, snapshotAgeDays } from './actors.js';
 import { rollRollable, damagePartial, judge, penalty, saveMultiplier } from './rules.js';
 import { skillAction, actionEffect, defenseKey } from './skill-actions.js';
+import { autoMode } from './advantage.js';
 import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
 import { createMapHandlers } from './map-handlers.js';
@@ -37,7 +38,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   /** A scene creature presented like an actor, so the GM can roll for it ("npc:<tokenId>"). */
   const creatureActor = (worldId, tokenId) => {
     const t = snapshotOf(worldId)?.targets?.find((x) => x.tokenId === tokenId);
-    return t ? { actorId: `npc:${t.tokenId}`, name: t.name, img: t.img, rollables: t.rollables ?? [], npc: true } : null;
+    return t ? { actorId: `npc:${t.tokenId}`, name: t.name, img: t.img, rollables: t.rollables ?? [], statuses: t.statuses ?? [], npc: true } : null;
   };
   const actorById = (worldId, actorId) =>
     String(actorId ?? '').startsWith('npc:')
@@ -171,7 +172,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       // A creature attacking / affecting a PC.
       const pc = snapshotOf(worldId)?.actors?.find((a) => a.actorId === picked.slice(3));
       if (!pc) throw new UserError("That character isn't in this campaign's synced data.");
-      return { token: { tokenId: null, actorId: pc.actorId, name: pc.name, ac: pc.ac, defenseDC: pc.defenseDC, offGuard: false, weaknesses: [], rollables: pc.rollables ?? [] }, pickedByRoller: true, isPc: true };
+      return { token: { tokenId: null, actorId: pc.actorId, name: pc.name, ac: pc.ac, defenseDC: pc.defenseDC, offGuard: false, weaknesses: [], statuses: pc.statuses ?? [], rollables: pc.rollables ?? [] }, pickedByRoller: true, isPc: true };
     }
     if (picked) {
       const token = targets.find((x) => x.tokenId === picked);
@@ -257,8 +258,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
    * Roll a /request: judged against its DC if the GM set one, otherwise against its target creature
    * (an attack vs its AC, a skill action vs its save/Perception DC), otherwise left for the GM.
    */
-  function requestPartial(request, rollable, index = 0) {
-    const partial = withDamageFlags(attempt(() => rollRollable(rollable, { rng })), rollable);
+  function requestPartial(request, rollable, index = 0, actor = null) {
+    const auto = autoMode(rollable, actor, sceneTarget(request.worldId, request.targetTokenId)?.token);
+    let partial = withDamageFlags(attempt(() => rollRollable(rollable, { mode: auto?.mode ?? undefined, rng })), rollable);
+    if (auto) partial = { ...partial, modeReason: auto.reason };
     const dc = request.dcs?.[index] ?? request.dc;
     if (dc !== null && dc !== undefined && partial.needs === 'dc') return { ...partial, dc, presetDc: true, ...judge(partial, dc) };
     // Draw Steel test: the GM picked easy/medium/hard in the form.
@@ -627,7 +630,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     member.rolls = { ...rolls, [idx]: -1 }; // claim
     delete member.rollId;
     await store.updateRequest(request.id, { members: request.members });
-    let partial = requestPartial(request, rollable, idx);
+    let partial = requestPartial(request, rollable, idx, actor);
     let roll;
     try {
       roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret: request.secret, dmGms: !!rollable.skillAction, components: heroButton(request.worldId, actor, partial, request.secret) });
@@ -656,7 +659,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
    * "Who's in the area?" menu under a spell-save card: the scene's creatures (or the PCs, when a
    * creature casts), with the thread/roll target pre-selected.
    */
-  function areaMenu(worldId, actor, target) {
+  function areaMenu(worldId, actor, target, rollable = {}) {
     const snap = snapshotOf(worldId);
     const raw = actor.npc
       ? (snap?.actors ?? []).map((a) => ({ name: a.name, value: `pc:${a.actorId}` }))
@@ -670,7 +673,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const picked = !target?.isPc && target?.token?.tokenId === c.value;
       return { label: `${c.name}${n > 1 ? ` (${n})` : ''}`.slice(0, 100), value: c.value, ...(picked ? { default: true } : {}) };
     });
-    return (id) => [row({ type: 3, custom_id: `dr:area:${id}`, placeholder: "Who's in the area?", min_values: 1, max_values: options.length, options })];
+    // Grapple/shove: one creature.
+    const placeholder = rollable.single ? `Who? (${String(rollable.label).replace(/ \(DC \d+\)$/, '')})` : "Who's in the area?";
+    return (id) => [row({ type: 3, custom_id: `dr:area:${id}`, placeholder, min_values: 1, max_values: rollable.single ? 1 : options.length, options })];
   }
 
   /** The caster picked the creatures: roll each one's save against the spell DC (results go to the GM). */
@@ -683,8 +688,15 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     }
     if (roll.saves) throw new UserError('Saves were already rolled for this spell.');
     const snap = snapshotOf(roll.worldId);
-    const { stat, dc } = roll.save;
-    const statLabel = stat[0].toUpperCase() + stat.slice(1);
+    const { dc } = roll.save;
+    // Grapple/shove: the creature saves with whichever of its stats is better.
+    const stats = roll.save.stats?.length ? roll.save.stats : [roll.save.stat];
+    const statLabel = stats.map((s) => s[0].toUpperCase() + s.slice(1)).join(' or ');
+    const bestSave = (who) =>
+      stats
+        .map((s) => findRollable(who, `save:${s}`))
+        .filter(Boolean)
+        .reduce((best, r) => (!best || (Number(r.mod) || 0) > (Number(best.mod) || 0) ? r : best), null);
     const names = new Map();
     for (const opt of i.message?.components?.[0]?.components?.[0]?.options ?? []) names.set(opt.value, opt.label);
     const saves = (i.values ?? []).map((value) => {
@@ -699,9 +711,11 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       }
       entry.name = names.get(value) ?? who?.name ?? value;
       if (!who) return { ...entry, error: 'no longer on the synced scene' };
-      const saveRoll = findRollable(who, `save:${stat}`);
+      const saveRoll = bestSave(who);
       if (!saveRoll) return { ...entry, error: `no ${statLabel} save synced` };
-      const p = attempt(() => rollRollable(saveRoll, { rng }));
+      if (stats.length > 1) entry.stat = saveRoll.key.slice(5);
+      const auto = autoMode(saveRoll, who);
+      const p = attempt(() => rollRollable(saveRoll, { mode: auto?.mode ?? undefined, rng }));
       const { degree, outcome } = judge(p, dc);
       const multiplier = roll.total > 0 ? saveMultiplier(roll.save, degree) : null;
       const conditions = roll.outcomes ? roll.outcomes[degree]?.conditions ?? [] : undefined;
@@ -709,6 +723,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         ...entry,
         total: p.total,
         natural: p.natural,
+        ...(p.mode ? { mode: p.mode, modeReason: auto.reason } : {}),
         degree,
         outcome,
         multiplier,
@@ -846,7 +861,11 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const creatures = (snap?.targets ?? []).map((t) => ({ value: t.tokenId, label: `${t.name}${t.offGuard ? ' (off-guard)' : ''}` }));
       targets = actor?.npc ? pcs : r.rule === 'damage' ? [...pcs, ...creatures] : creatures;
     }
-    return { actorName: actor?.name ?? null, actors, rollables, targets, recent: actor ? recentKeys(draft, actor) : [] };
+    let targetToken = null;
+    if (draft.target?.startsWith('pc:')) targetToken = (snap?.actors ?? []).find((a) => a.actorId === draft.target.slice(3)) ?? null;
+    else if (draft.target) targetToken = (snap?.targets ?? []).find((t) => t.tokenId === draft.target) ?? null;
+    const auto = r ? autoMode(r, actor, targetToken) : null;
+    return { actorName: actor?.name ?? null, actors, rollables, targets, recent: actor ? recentKeys(draft, actor) : [], auto };
   }
 
   async function openRollForm(i) {
@@ -876,17 +895,18 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     if (draft.type === 'roll') {
       if (field === 'actor' || field === 'creature') {
         draft.actor = value;
-        Object.assign(draft, { group: null, key: null, mode: null, variant: 0, target: null, secret: String(value).startsWith('npc:') });
+        Object.assign(draft, { group: null, key: null, mode: null, modePicked: false, variant: 0, target: null, secret: String(value).startsWith('npc:') });
       } else if (field === 'group') {
         draft.group = value;
       } else if (field === 'key') {
         draft.key = value;
-        Object.assign(draft, { mode: null, variant: 0, target: null });
+        Object.assign(draft, { mode: null, modePicked: false, variant: 0, target: null });
       } else if (field === 'opts') {
         const mode = values.filter((v) => v.startsWith('mode:'));
         const variant = values.filter((v) => v.startsWith('variant:'));
         if (mode.length > 1 || variant.length > 1) throw new UserError('Pick one mode and one variant at most.');
         draft.mode = mode[0]?.slice(5) ?? null;
+        draft.modePicked = true;
         draft.variant = Number(variant[0]?.slice(8)) || 0;
       } else if (field === 'target') {
         draft.target = value && value !== '-' ? value : null;
@@ -1048,15 +1068,20 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         await i.reply({ embeds: [{ author: { name: actor.name }, title: `ℹ️ ${rollable.label}`, description: `## ${rollable.mod}`, color: 0x5865f2 }] });
         return;
       }
+      const target = targetFor(i, worldId);
+      // No mode picked: the one conditions give (5e), if any. "none" is a picked normal roll.
+      const modeOpt = i.options.getString('mode');
+      const auto = modeOpt ? null : autoMode(rollable, actor, target?.token);
+      const mode = auto ? auto.mode ?? undefined : ['', 'none'].includes(modeOpt) ? undefined : modeOpt ?? undefined;
       let partial = attempt(() =>
         rollRollable(rollable, {
-          mode: [null, '', 'none'].includes(i.options.getString('mode')) ? undefined : i.options.getString('mode'),
+          mode,
           variant: Number(i.options.getString('variant')) || 0,
           modifier: i.options.getInteger('modifier') ?? 0,
           rng,
         }),
       );
-      const target = targetFor(i, worldId);
+      if (auto) partial = { ...partial, modeReason: auto.reason };
       partial = againstTarget(withDamageFlags(partial, rollable), rollable, target);
       // Healing/damage-only rolls with a target: the GM can apply them in Foundry.
       if (rollable.rule === 'damage' && target) {
@@ -1085,7 +1110,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       // Creature rolls stay hidden unless the GM says secret:false.
       const secretOpt = i.options.getBoolean('secret');
       const secret = actor.npc ? secretOpt !== false : !!secretOpt;
-      const components = rollable.rule === 'spell-save' ? areaMenu(worldId, actor, target) : heroButton(worldId, actor, partial, secret);
+      const components = rollable.rule === 'spell-save' ? areaMenu(worldId, actor, target, rollable) : heroButton(worldId, actor, partial, secret);
       let roll = await postRoll(i, partial, { worldId, actorId: actor.actorId, secret, components });
       if (isInitiative) {
         await store.addAction({
@@ -1377,7 +1402,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       await store.updateRoll(id, { rerolled: true }); // claim first: blocks double clicks
       await store.addAction({ worldId: old.worldId, type: 'heroPoint', actorId: actor.actorId, rollId: id });
       let partial = attempt(() => rollRollable(rollable, { mode: old.mode, variant: old.variant ?? 0, modifier: old.modifier ?? 0, rng }));
-      partial = { ...withDamageFlags(partial, rollable), rerollOf: id, rerollLabel: heroLabel(actor), ...(old.requestId !== undefined ? { requestId: old.requestId } : {}) };
+      partial = { ...withDamageFlags(partial, rollable), rerollOf: id, rerollLabel: heroLabel(actor), ...(old.modeReason ? { modeReason: old.modeReason } : {}), ...(old.requestId !== undefined ? { requestId: old.requestId } : {}) };
       // Same DC/AC/target as before, judged again.
       if (old.outcome && old.needs === 'dc' && old.dc !== undefined && old.dc !== null) {
         partial = { ...partial, dc: old.dc, ...judge(partial, old.dc) };
@@ -1541,7 +1566,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       await store.updateRequest(id, { rolls: { ...rolls, [idx]: -1 } }); // claim before awaiting, blocks double clicks
       let roll;
       try {
-        const partial = requestPartial(request, rollable, idx);
+        const partial = requestPartial(request, rollable, idx, actor);
         roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret: request.secret, components: heroButton(request.worldId, actor, partial, request.secret) });
       } catch (err) {
         await store.updateRequest(id, { rolls });
@@ -1556,6 +1581,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       } catch (err) {
         log.warn?.('[squire] could not remove request button', err?.message);
       }
+      if (request.concentration) await concentrationRolled(i, request, roll);
       // A /request with a DC is judged at once; a hit asks for damage right away.
       if (shouldAutoAsk(roll)) {
         const updated = await autoAskDamage(roll);
@@ -1645,6 +1671,100 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     );
   }
 
+  /** Keep a concentration check on the damage roll it came from (its GM DM lists them). */
+  async function setConcentrationCheck(rollId, index, fields) {
+    const source = store.getRoll(rollId);
+    if (!source) return null;
+    const checks = (source.concentrationChecks ?? []).map((c) => ({ ...c }));
+    if (index === null || index === undefined) checks.push(fields);
+    else if (checks[index]) Object.assign(checks[index], fields);
+    else return source;
+    return store.updateRoll(rollId, { concentrationChecks: checks });
+  }
+
+  const concentrationRollable = (who) => findRollable(who, 'concentration') ?? findRollable(who, 'save:con');
+
+  /**
+   * 5e damage applied to a concentrating creature: it owes a concentration save. A PC's player gets a
+   * button in the attack's channel; a creature's save is rolled at once. A failure ends it in Foundry.
+   */
+  async function concentrationCheck(a) {
+    const source = store.getRoll(a.rollId);
+    const { dc, spells = [] } = a.concentration;
+    const on = spells.length ? spells.join(', ') : null;
+    if (a.actorId) {
+      const pc = actorById(source.worldId, a.actorId);
+      const rollable = pc && concentrationRollable(pc);
+      if (!pc?.ownerDiscordId || !rollable) return;
+      const updated = await setConcentrationCheck(source.id, null, { name: pc.name, dc, spells, asked: true });
+      const checkIndex = updated.concentrationChecks.length - 1;
+      const request = await store.addRequest({
+        worldId: source.worldId,
+        gmDiscordId: null,
+        key: rollable.key,
+        keys: [rollable.key],
+        pickOne: false,
+        dc,
+        dcs: [dc],
+        measures: [null],
+        targetTokenId: null,
+        secret: false,
+        guildId: source.guildId,
+        channelId: source.channelId,
+        targetDiscordId: pc.ownerDiscordId,
+        actorId: pc.actorId,
+        labels: [`Concentration (DC ${dc})`],
+        rolls: {},
+        concentration: { sourceRollId: source.id, checkIndex, spells },
+      });
+      try {
+        const channel = await client.channels.fetch(source.channelId);
+        const msg = await channel.send({
+          content: `🧠 <@${pc.ownerDiscordId}>, **${pc.name}** took damage while concentrating${on ? ` on **${on}**` : ''}: roll a concentration save, **DC ${dc}**`,
+          components: requestButtons(request.id, [`Concentration (DC ${dc})`]),
+          allowedMentions: { users: [pc.ownerDiscordId] },
+        });
+        await store.updateRequest(request.id, { messageId: msg?.id });
+      } catch (err) {
+        log.warn?.('[squire] could not ask for a concentration save', err?.message);
+      }
+      await refreshGmDms(store.getRoll(source.id));
+      return;
+    }
+    const creature = creatureActor(source.worldId, a.tokenId);
+    const rollable = creature && concentrationRollable(creature);
+    if (!rollable) {
+      await refreshGmDms(await setConcentrationCheck(source.id, null, { name: creature?.name ?? 'A creature', dc, spells, error: 'no Con save synced' }));
+      return;
+    }
+    const auto = autoMode(rollable, creature);
+    const p = attempt(() => rollRollable(rollable, { mode: auto?.mode ?? undefined, rng }));
+    const { outcome, success } = judge(p, dc);
+    let updated = await setConcentrationCheck(source.id, null, { name: creature.name, dc, spells, total: p.total, natural: p.natural, outcome, ...(p.mode ? { mode: p.mode } : {}) });
+    if (!success) {
+      const checkIndex = updated.concentrationChecks.length - 1;
+      await store.addAction({ worldId: source.worldId, type: 'endConcentration', rollId: source.id, checkIndex, tokenId: a.tokenId, sceneId: a.sceneId ?? null });
+      updated = await setConcentrationCheck(source.id, checkIndex, { endState: 'queued' });
+    }
+    await refreshGmDms(updated);
+  }
+
+  /** A player rolled the concentration save a request asked for: a failure ends it in Foundry. */
+  async function concentrationRolled(i, request, roll) {
+    const { sourceRollId, checkIndex, spells = [] } = request.concentration;
+    const failed = !roll.success;
+    await setConcentrationCheck(sourceRollId, checkIndex, { asked: false, total: roll.total, natural: roll.natural, outcome: roll.outcome, ...(failed ? { endState: 'queued' } : {}) });
+    if (failed) await store.addAction({ worldId: request.worldId, type: 'endConcentration', rollId: sourceRollId, checkIndex, actorId: request.actorId });
+    const name = actorById(request.worldId, request.actorId)?.name ?? 'The character';
+    const on = spells.length ? ` on ${spells.join(', ')}` : '';
+    try {
+      await i.followUp({ content: failed ? `💫 ${name} loses concentration${on}.` : `🧠 ${name} keeps concentrating${on}.` });
+    } catch (err) {
+      log.warn?.('[squire] could not post the concentration result', err?.message);
+    }
+    await refreshGmDms(store.getRoll(sourceRollId));
+  }
+
   return {
     /** Foundry reported finished actions: update the affected rolls' GM DMs. */
     async onActionsDone(actions) {
@@ -1652,6 +1772,17 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         if (!store.getRoll(a.rollId)) continue;
         if (a.type === 'kingdom') {
           await kingdom.onAction(a);
+          continue;
+        }
+        if (a.type === 'applyDamage' && a.state === 'applied' && a.concentration) {
+          try {
+            await concentrationCheck(a);
+          } catch (err) {
+            log.warn?.('[squire] concentration check failed', err?.message);
+          }
+        }
+        if (a.type === 'endConcentration') {
+          await refreshGmDms(await setConcentrationCheck(a.rollId, a.checkIndex, { endState: a.state, endError: a.error ?? null }));
           continue;
         }
         let patch = null;

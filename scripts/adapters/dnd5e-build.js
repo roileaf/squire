@@ -1,10 +1,31 @@
 const ADV = ['advantage', 'disadvantage'];
 const d20 = (key, label, group, mod, extra = {}) => ({ key, label, group, dice: 'd20', mod, rule: 'pass-fail', modes: ADV, ...extra });
 
+/**
+ * dnd5e roll modes (1 advantage, -1 disadvantage, 0 neither) → { defaultMode } for a rollable.
+ * Any advantage and any disadvantage cancel, as in the rules.
+ */
+function modeOf(...modes) {
+  const adv = modes.some((m) => Number(m) > 0);
+  const dis = modes.some((m) => Number(m) < 0);
+  if (adv === dis) return {};
+  return { defaultMode: adv ? 'advantage' : 'disadvantage' };
+}
+
 /** A creature on the active scene that attacks can target (null if it has no AC). */
-export function dnd5eTarget({ tokenId, sceneId = null, name, img = null, ac }) {
+export function dnd5eTarget({ tokenId, sceneId = null, name, img = null, ac, statuses = [] }) {
   if (!Number.isFinite(ac)) return null;
-  return { tokenId, sceneId, name, img, ac, offGuard: false, weaknesses: [] };
+  return { tokenId, sceneId, name, img, ac, offGuard: false, weaknesses: [], statuses };
+}
+
+/** 2024 grapple/shove: one creature saves with Str or Dex (its better one); a failure is the effect. */
+function grappleRollables(dc) {
+  const base = (key, label, failure) => ({ key, label: `${label} (DC ${dc})`, group: 'Action', dice: '', mod: 0, rule: 'spell-save', modes: [], single: true, save: { stat: 'str', stats: ['str', 'dex'], dc }, outcomes: { 1: failure } });
+  return [
+    base('grapple', 'Grapple', { conditions: [{ slug: 'grappled' }] }),
+    base('shove:prone', 'Shove: Prone', { conditions: [{ slug: 'prone' }] }),
+    base('shove:push', 'Shove: Push 5 ft', { text: 'Pushed 5 feet away' }),
+  ];
 }
 
 /** Double every die count in a formula ("1d8 + 3" → "2d8 + 3"): 5e critical damage. */
@@ -20,15 +41,18 @@ const damageText = (parts, transform = (f) => f) => parts.map((p) => `${transfor
  */
 export function dnd5eRollables(data) {
   const out = [];
-  for (const [id, a] of Object.entries(data.abilities ?? {})) out.push(d20(`check:${id}`, `${a.label} Check`, 'Ability Check', a.check));
-  for (const [id, a] of Object.entries(data.abilities ?? {})) out.push(d20(`save:${id}`, `${a.label} Save`, 'Save', a.save));
-  for (const [id, s] of Object.entries(data.skills ?? {})) out.push(d20(`skill:${id}`, s.label, 'Skill', s.total));
+  const abilities = data.abilities ?? {};
+  for (const [id, a] of Object.entries(abilities)) out.push(d20(`check:${id}`, `${a.label} Check`, 'Ability Check', a.check, modeOf(a.checkMode)));
+  for (const [id, a] of Object.entries(abilities)) out.push(d20(`save:${id}`, `${a.label} Save`, 'Save', a.save, modeOf(a.saveMode)));
+  if (Number.isFinite(data.concentration?.save)) out.push(d20('concentration', 'Concentration Save', 'Save', data.concentration.save, modeOf(data.concentration.mode)));
+  for (const [id, s] of Object.entries(data.skills ?? {})) out.push(d20(`skill:${id}`, s.label, 'Skill', s.total, modeOf(s.mode, abilities[s.ability]?.checkMode)));
   for (const [id, t] of Object.entries(data.tools ?? {})) out.push(d20(`tool:${id}`, t.label, 'Tool', t.total));
-  if (Number.isFinite(data.init)) out.push(d20('initiative', 'Initiative', 'Other', data.init));
+  if (Number.isFinite(data.init)) out.push(d20('initiative', 'Initiative', 'Other', data.init, modeOf(data.initMode)));
   out.push({ key: 'death', label: 'Death Saving Throw', group: 'Save', dice: 'd20', mod: 0, rule: 'dnd5e-death-save', modes: ADV, dc: 10 });
+  if (Number.isFinite(data.grappleDC)) out.push(...grappleRollables(data.grappleDC));
 
   for (const atk of data.attacks ?? []) {
-    const r = d20(`attack:${atk.id}`, atk.name, 'Attack', atk.toHit, { critOnNat: true });
+    const r = d20(`attack:${atk.id}`, atk.name, 'Attack', atk.toHit, { critOnNat: true, range: atk.range === 'ranged' ? 'ranged' : 'melee' });
     if (atk.damage?.length) r.damage = { normal: damageText(atk.damage), critical: damageText(atk.damage, doubleDice) };
     out.push(r);
   }

@@ -85,7 +85,7 @@ export const modalValue = (i, name) => {
 // --- /roll ---
 
 export function newRollDraft({ id, userId, worldId, gm, actor = null }) {
-  return { id, type: 'roll', userId, worldId, gm, actor, group: null, key: null, mode: null, variant: 0, target: null, modifier: 0, dc: null, initiative: false, secret: false };
+  return { id, type: 'roll', userId, worldId, gm, actor, group: null, key: null, mode: null, modePicked: false, variant: 0, target: null, modifier: 0, dc: null, initiative: false, secret: false };
 }
 
 /** Rolls that can be against a creature (or a PC, for a creature or a heal). */
@@ -102,14 +102,16 @@ function optionEntries(r) {
 }
 
 /** What the roll form says the roll will be: "Strike (Longsword) · MAP 2 · vs Goblin · +2". */
-function rollSummary(draft, r, targets) {
+function rollSummary(draft, r, targets, auto) {
   if (!r) return '—';
   const variant = draft.variant > 0 ? r.variants?.[draft.variant - 1]?.label : null;
   const target = draft.target ? targets.find((t) => t.value === draft.target)?.label : null;
+  const mode = effectiveMode(draft, auto);
+  const autoText = !draft.modePicked && auto ? ` (${auto.reason})` : '';
   return [
     r.label,
     variant,
-    draft.mode ? MODE_LABELS[draft.mode] ?? draft.mode : null,
+    mode ? `${MODE_LABELS[mode] ?? mode}${autoText}` : autoText ? `Normal${autoText}` : null,
     target ? `vs ${target}` : null,
     draft.modifier ? penalty(draft.modifier) : null,
     draft.dc !== null && draft.dc !== undefined ? `DC ${draft.dc}` : null,
@@ -118,6 +120,9 @@ function rollSummary(draft, r, targets) {
     .filter(Boolean)
     .join(' · ');
 }
+
+/** The roll's mode: the player's pick, or else the one conditions give (`auto`, 5e). */
+const effectiveMode = (draft, auto) => (draft.modePicked ? draft.mode : auto?.mode ?? null);
 
 /** The Recent entry of the roll form's "Kind of roll" menu. */
 export const RECENT = '__recent';
@@ -141,12 +146,12 @@ function whoRollsPayload(id, actors) {
  * rollables (the roller's rolls), targets (for the picked roll: [{ value, label }]),
  * recent (keys of the roller's last rolls with this character, newest first).
  */
-export function rollFormPayload(draft, { actorName = null, actors = [], rollables = [], targets = [], recent = [] }) {
+export function rollFormPayload(draft, { actorName = null, actors = [], rollables = [], targets = [], recent = [], auto = null }) {
   const id = `dr:f:${draft.id}`;
   if (draft.gm && !draft.actor) return whoRollsPayload(id, actors);
   const r = rollables.find((x) => x.key === draft.key);
   const recentRolls = recent.map((k) => rollables.find((x) => x.key === k)).filter(Boolean).slice(0, 5);
-  const lines = ['**🎲 Roll**', `Rolling as: ${actorName ?? '—'}`, `Roll: ${rollSummary(draft, r, targets)}${draft.secret ? ' 🤫' : ''}`];
+  const lines = ['**🎲 Roll**', `Rolling as: ${actorName ?? '—'}`, `Roll: ${rollSummary(draft, r, targets, auto)}${draft.secret ? ' 🤫' : ''}`];
   const rows = [];
   if (!rollables.length) lines.push('No rolls are synced for this character yet. The GM may need to open Foundry so it can sync.');
   else {
@@ -162,7 +167,8 @@ export function rollFormPayload(draft, { actorName = null, actors = [], rollable
     if (r) {
       const { modes, variants } = optionEntries(r);
       if (modes.length || variants.length) {
-        const picked = [draft.mode ? `mode:${draft.mode}` : null, draft.variant > 0 ? `variant:${draft.variant}` : null];
+        const mode = effectiveMode(draft, auto);
+        const picked = [mode ? `mode:${mode}` : null, draft.variant > 0 ? `variant:${draft.variant}` : null];
         const options = [...variants, ...modes].slice(0, 25).map((o) => ({ ...o, label: cut(o.label), ...(picked.includes(o.value) ? { default: true } : {}) }));
         const hint = [variants.length ? 'MAP' : null, modes.length ? modes.map((m) => m.label).slice(0, 2).join(', ') : null].filter(Boolean).join(' / ');
         rows.push(row(select(`${id}:opts`, `Options: ${hint}`, options, { min_values: 0, max_values: (modes.length ? 1 : 0) + (variants.length ? 1 : 0) })));
@@ -212,7 +218,8 @@ export function rollValues(draft) {
   return {
     what: draft.key,
     ...(kind === 'pc' ? { pc: ref } : kind === 'npc' ? { npc: ref } : {}),
-    ...(draft.mode ? { mode: draft.mode } : {}),
+    // A picked mode, or a picked normal roll ("none"); unpicked, /roll applies the conditions' mode.
+    ...(draft.modePicked ? { mode: draft.mode ?? 'none' } : draft.mode ? { mode: draft.mode } : {}),
     ...(draft.variant > 0 ? { variant: String(draft.variant) } : {}),
     ...(draft.modifier ? { modifier: draft.modifier } : {}),
     ...(draft.target ? { target: draft.target } : {}),

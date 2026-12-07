@@ -1310,6 +1310,152 @@ test('5e creature attack vs a PC is judged against the PC AC', async () => {
   assert.equal(r.outcome, 'Miss'); // 11 + 4 = 15
 });
 
+/** Change the 5e world's snapshot (e.g. give Brin a condition) and store it. */
+async function edit5e(fn) {
+  const snap = structuredClone(worlds.find((w) => w.worldId === 'dandd'));
+  fn(snap, snap.actors.find((a) => a.actorId === 'brin'), snap.targets.find((t) => t.tokenId === 'g1'));
+  await store.setSnapshot({ ...snap, syncedAt: new Date().toISOString() });
+}
+
+test('5e auto advantage: a Poisoned attacker rolls with disadvantage, and says why', async () => {
+  await edit5e((s, brin) => (brin.statuses = ['poisoned']));
+  const r = roll5e(A, { what: 'attack:sword', target: 'g1' });
+  await h.onCommand(r);
+  const atk = store.getRoll(1);
+  assert.equal(atk.mode, 'disadvantage');
+  assert.equal(atk.d20s.length, 2);
+  assert.match(allText(r.calls.replies[0].embeds[0]), /Disadvantage \(Poisoned\)/);
+});
+
+test('5e auto advantage: a Restrained target gives advantage; a picked normal roll overrides it', async () => {
+  await edit5e((s, brin, gob) => (gob.statuses = ['restrained']));
+  await h.onCommand(roll5e(A, { what: 'attack:sword', target: 'g1' }));
+  assert.equal(store.getRoll(1).mode, 'advantage');
+  assert.equal(store.getRoll(1).modeReason, 'target Restrained');
+  await h.onCommand(roll5e(A, { what: 'attack:sword', target: 'g1', mode: 'none' }));
+  assert.equal(store.getRoll(2).mode, undefined);
+});
+
+test("5e auto advantage: the bot's area saves use the creature's own save mode", async () => {
+  await edit5e((s, brin, gob) => {
+    gob.statuses = ['restrained'];
+    gob.rollables.find((x) => x.key === 'save:dex').defaultMode = 'disadvantage';
+  });
+  await h.onCommand(roll5e(A, { what: 'spellsave:fb' }));
+  await h.onSelect(sel('dr:area:1', A, ['g1'], 'echan'));
+  const [s] = store.getRoll(1).saves;
+  assert.equal(s.mode, 'disadvantage');
+  assert.equal(s.modeReason, 'Restrained');
+});
+
+test('5e auto advantage: the /roll form pre-picks it; clearing Options rolls normally', async () => {
+  await edit5e((s, brin) => (brin.statuses = ['poisoned']));
+  const open = roll5e(A);
+  await h.onCommand(open);
+  const id = menuIn(open.calls.replies[0], 'dr:f:').custom_id.split(':')[2];
+  const pick = (field, values) => Object.assign(makeInteraction({ type: 'select', customId: `dr:f:${id}:${field}`, userId: A, channelId: 'echan' }), { values });
+  await h.onSelect(pick('group', ['Attack']));
+  const k = pick('key', ['attack:sword']);
+  await h.onSelect(k);
+  const form = k.calls.updates.at(-1);
+  assert.match(form.content, /Disadvantage \(Poisoned\)/);
+  assert.ok(menuIn(form, `dr:f:${id}:opts`).options.find((o) => o.value === 'mode:disadvantage').default);
+  await h.onSelect(pick('opts', []));
+  const go = makeInteraction({ type: 'button', customId: `dr:f:${id}:go`, userId: A, channelId: 'echan' });
+  await h.onButton(go);
+  assert.equal(store.getRoll(1).mode, undefined);
+});
+
+const grapple5e = { key: 'grapple', label: 'Grapple (DC 15)', group: 'Action', dice: '', mod: 0, rule: 'spell-save', modes: [], single: true, save: { stat: 'str', stats: ['str', 'dex'], dc: 15 }, outcomes: { 1: { conditions: [{ slug: 'grappled' }] } } };
+
+test('5e grapple: one creature saves with its better of Str/Dex; a failure lets the GM apply Grappled', async () => {
+  await edit5e((s, brin, gob) => {
+    brin.rollables.push(grapple5e);
+    gob.rollables.push({ key: 'save:str', label: 'Strength Save', group: 'Save', dice: 'd20', mod: -1, rule: 'pass-fail', modes: ['advantage', 'disadvantage'] });
+  });
+  const r = roll5e(A, { what: 'grapple' });
+  await h.onCommand(r);
+  const menu = menuIn(r.calls.replies[0], 'dr:area:1');
+  assert.equal(menu.max_values, 1);
+  assert.match(menu.placeholder, /Grapple/);
+  await h.onSelect(sel('dr:area:1', A, ['g1'], 'echan'));
+  const [s] = store.getRoll(1).saves;
+  assert.equal(s.stat, 'dex'); // +2 beats −1
+  assert.equal(s.total, 13);
+  assert.equal(s.outcome, 'Failure');
+  assert.deepEqual(s.conditions, [{ slug: 'grappled' }]);
+  assert.equal(s.damage, null);
+  const dm = client.edits.at(-1).payload;
+  assert.match(allText(dm.embeds[0]), /Goblin.*13 \(Dex\)/);
+  await h.onButton(btn('dr:condall:1', GM));
+  const [action] = store.pendingActions('dandd');
+  assert.equal(action.type, 'condition');
+  assert.equal(action.tokenId, 'g1');
+  assert.deepEqual(action.conditions, [{ slug: 'grappled' }]);
+});
+
+const conSave = (mod) => ({ key: 'save:con', label: 'Constitution Save', group: 'Save', dice: 'd20', mod, rule: 'pass-fail', modes: ['advantage', 'disadvantage'] });
+
+/** A 5e hit on the Goblin with its damage applied; Foundry reports it is concentrating (DC). */
+async function damageConcentratingGoblin(dc) {
+  await h.onCommand(roll5e(A, { what: 'attack:sword', target: 'g1' }));
+  const press = btn('dr:dmg:1', A);
+  press.channelId = 'echan';
+  await h.onButton(press);
+  await h.onButton(btn('dr:apply:2:1', GM));
+  const [action] = store.pendingActions('dandd');
+  const [done] = await store.ackActions('dandd', [{ id: action.id, ok: true, concentration: { dc, damage: 9, spells: ['Bless'] } }]);
+  await h.onActionsDone([done]);
+}
+
+test('5e concentration: a creature that fails its save loses concentration in Foundry', async () => {
+  await edit5e((s, brin, gob) => gob.rollables.push(conSave(0)));
+  await damageConcentratingGoblin(15); // 11 + 0 vs 15
+  const dmg = store.getRoll(2);
+  assert.equal(dmg.concentrationChecks[0].outcome, 'Failure');
+  const end = store.pendingActions('dandd').find((a) => a.type === 'endConcentration');
+  assert.equal(end.tokenId, 'g1');
+  assert.match(allText(client.edits.at(-1).payload.embeds[0]), /Goblin.*11 vs DC 15 · Failure → Bless ends ⏳/);
+  await h.onActionsDone((await store.ackActions('dandd', [{ id: end.id, ok: true }])));
+  assert.equal(store.getRoll(2).concentrationChecks[0].endState, 'applied');
+});
+
+test('5e concentration: a creature that makes its save keeps concentrating', async () => {
+  await edit5e((s, brin, gob) => gob.rollables.push(conSave(4)));
+  await damageConcentratingGoblin(10);
+  assert.equal(store.getRoll(2).concentrationChecks[0].outcome, 'Success');
+  assert.equal(store.pendingActions('dandd').some((a) => a.type === 'endConcentration'), false);
+});
+
+test('5e concentration: the player is asked; a failed save ends it, a made one keeps it', async () => {
+  await edit5e((s, brin) => brin.rollables.push({ ...conSave(5), key: 'concentration', label: 'Concentration Save' }));
+  await h.onCommand(roll5e(A, { what: 'skill:ath' })); // any roll in the channel to hang the damage on
+  for (const [dc, expected] of [[12, 'keeps'], [20, 'loses']]) {
+    const [action] = [await store.addAction({ worldId: 'dandd', type: 'applyDamage', rollId: 1, actorId: 'brin', parts: [] })];
+    const [done] = await store.ackActions('dandd', [{ id: action.id, ok: true, concentration: { dc, spells: ['Bless'] } }]);
+    await h.onActionsDone([done]);
+    const ask = client.channelMessages.at(-1);
+    assert.equal(ask.channelId, 'echan');
+    assert.match(ask.payload.content, new RegExp(`concentrating on \\*\\*Bless\\*\\*.*DC ${dc}`));
+    const reqId = ask.payload.components[0].components[0].custom_id.split(':')[2];
+    const press = makeInteraction({ type: 'button', customId: `dr:req:${reqId}`, userId: A, channelId: 'echan' });
+    await h.onButton(press);
+    assert.match(press.calls.replies.at(-1).content, new RegExp(`Brin ${expected} concentrat`));
+  }
+  const ends = store.pendingActions('dandd').filter((a) => a.type === 'endConcentration');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].actorId, 'brin');
+  assert.deepEqual(store.getRoll(1).concentrationChecks.map((c) => c.outcome), ['Success', 'Failure']);
+});
+
+test('ack keeps a concentration DC only on applied damage, cleaned', async () => {
+  const a = await store.addAction({ worldId: 'dandd', type: 'applyDamage', rollId: 1, tokenId: 'g1', parts: [] });
+  const b = await store.addAction({ worldId: 'dandd', type: 'heroPoint', rollId: 1, actorId: 'brin' });
+  const done = await store.ackActions('dandd', [{ id: a.id, ok: true, concentration: { dc: 12, spells: ['Bless', 7] } }, { id: b.id, ok: true, concentration: { dc: 12 } }]);
+  assert.deepEqual(done[0].concentration, { dc: 12, spells: ['Bless', '7'] });
+  assert.equal(done[1].concentration, undefined);
+});
+
 test('autocomplete with nothing typed shows every kind of roll, including skill actions, within 25', async () => {
   const snap = structuredClone(worlds[0]);
   const valeros = snap.actors.find((a) => a.actorId === 'valeros');

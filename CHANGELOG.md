@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Update the Foundry module and the bot.
+
+- D&D 5e: advantage and disadvantage from conditions are picked for you. Checks, saves, skills and initiative use what dnd5e works out (Poisoned, Restrained, Dodging, War Caster…); attacks look at the attacker's and the target's conditions (Blinded, Prone, Invisible, Stunned…). The `/roll` form shows it under **Options** with the reason, and you can change it. Area saves and requests use it too.
+- D&D 5e: **Grapple** and **Shove** (2024 rules). Pick one creature; it saves with its better of Str or Dex against your DC (8 + Str + proficiency). On a failure the GM applies Grappled or Prone in Foundry; Push 5 ft says so on the result.
+- D&D 5e: concentration checks. Damage applied from Discord to a concentrating creature asks for the concentration save (DC half the damage, at least 10): the player gets a button, a creature rolls at once. A failure ends concentration in Foundry. dnd5e's own chat prompt is skipped for that damage.
+
 ## 1.1.3
 
 Update the bot.

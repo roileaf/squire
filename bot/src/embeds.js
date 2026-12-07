@@ -66,7 +66,8 @@ export function breakdown(roll) {
 }
 
 function tags(roll) {
-  return [roll.variantLabel, MODE_LABELS[roll.mode], roll.targetName ? `vs ${roll.targetName}` : null, roll.rerollOf ? `🦸 ${roll.rerollLabel ?? 'Hero Point'} reroll` : null].filter(Boolean);
+  const mode = roll.mode ? `${MODE_LABELS[roll.mode] ?? roll.mode}${roll.modeReason ? ` (${roll.modeReason})` : ''}` : roll.modeReason ? `Normal (${roll.modeReason})` : null;
+  return [roll.variantLabel, mode, roll.targetName ? `vs ${roll.targetName}` : null, roll.rerollOf ? `🦸 ${roll.rerollLabel ?? 'Hero Point'} reroll` : null].filter(Boolean);
 }
 
 /** "Goblin (off-guard) · Weak: cold-iron 5" for the GM DM. */
@@ -121,7 +122,22 @@ function savesText(roll) {
       const applied = s.applyState === 'failed' ? ` ⚠️ ${s.applyError ?? 'failed'}` : APPLY_ICONS[s.applyState] ?? '';
       const conds = s.conditions?.length ? ` · ${s.conditions.map(conditionName).join(', ')}` : '';
       const condState = s.conditionState === 'failed' ? ` ⚠️ ${s.conditionError ?? 'failed'}` : APPLY_ICONS[s.conditionState] ?? '';
-      return `${DEGREE_ICONS[s.degree] ?? '🎲'} ${s.name}: ${s.total}${nat} · ${s.outcome}${share}${applied}${conds}${condState}`;
+      const stat = s.stat && roll.save?.stats?.length > 1 ? ` (${s.stat[0].toUpperCase()}${s.stat.slice(1)})` : '';
+      return `${DEGREE_ICONS[s.degree] ?? '🎲'} ${s.name}: ${s.total}${stat}${nat} · ${s.outcome}${share}${applied}${conds}${condState}`;
+    })
+    .join('\n');
+}
+
+/** GM-only lines for 5e concentration saves after damage: "❌ Goblin Shaman: 9 vs DC 10 · Failure → Bless ends ✅". */
+export function concentrationText(roll) {
+  return (roll.concentrationChecks ?? [])
+    .map((c) => {
+      const on = c.spells?.length ? c.spells.join(', ') : 'concentration';
+      if (c.error) return `⚠️ ${c.name}: ${c.error}`;
+      if (c.asked) return `⏳ ${c.name}: asked for a concentration save (DC ${c.dc}${c.spells?.length ? `, ${on}` : ''})`;
+      const failed = c.outcome === 'Failure';
+      const end = c.endState === 'failed' ? ` ⚠️ ${c.endError ?? 'failed'}` : APPLY_ICONS[c.endState] ?? '';
+      return `${failed ? '❌' : '✅'} ${c.name}: ${c.total} vs DC ${c.dc} · ${c.outcome}${failed ? ` → ${on} ends${end}` : ''}`;
     })
     .join('\n');
 }
@@ -330,6 +346,7 @@ export function gmDmEmbed(roll, actor, messageUrl, { campaign } = {}) {
     embed.description = `${embed.description}\n\n**Saves (DC ${roll.save?.dc})**\n${savesText(roll)}${outcomes ? `\n\n**Outcomes**\n${outcomes}` : ''}`.trim().slice(0, 4096);
   }
   if (roll.targetName) embed.fields.push({ name: 'Target', value: targetText(roll), inline: false });
+  if (roll.concentrationChecks?.length) embed.fields.push({ name: 'Concentration', value: concentrationText(roll).slice(0, 1024), inline: false });
   if (isKingdom(roll)) embed.fields.push(...kingdomFields(roll));
   const effect = actionEffect(roll);
   if (effect) {

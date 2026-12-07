@@ -20,6 +20,7 @@ export async function targets(scene = game.scenes.active) {
       name: token.name,
       img: token.texture?.src ? new URL(token.texture.src, window.location.origin).href : null,
       ac: num(actor.system?.attributes?.ac?.value),
+      statuses: [...(actor.statuses ?? [])],
     });
     if (t) out.push({ ...t, rollables: creatureRolls });
   }
@@ -32,7 +33,7 @@ export async function targets(scene = game.scenes.active) {
  */
 export function actorExtras(actor) {
   const attrs = actor.system?.attributes ?? {};
-  const out = { heroPoints: { value: attrs.inspiration ? 1 : 0, max: 1, label: 'Inspiration' } };
+  const out = { heroPoints: { value: attrs.inspiration ? 1 : 0, max: 1, label: 'Inspiration' }, statuses: [...(actor.statuses ?? [])] };
   const ac = num(attrs.ac?.value);
   if (ac !== null) out.ac = ac;
   const dc = num(attrs.spell?.dc);
@@ -58,14 +59,34 @@ function toolLabel(key) {
   }
 }
 
+/** Concentration save bonus and mode (War Caster's advantage, a Con save disadvantage). */
+function concentrationData(sys) {
+  const c = sys.attributes?.concentration;
+  const save = num(c?.save);
+  if (save === null || !(num(c?.limit) > 0)) return null;
+  const ability = c.ability || CONFIG.DND5E.defaultAbilities?.concentration || 'con';
+  const modes = [num(c.roll?.mode) ?? 0, num(sys.abilities?.[ability]?.save?.roll?.mode) ?? 0];
+  const mode = modes.some((m) => m > 0) === modes.some((m) => m < 0) ? 0 : modes.find((m) => m !== 0);
+  return { save, mode };
+}
+
 export async function rollables(actor) {
   const sys = actor.system;
   const abilities = {};
   for (const [id, a] of Object.entries(sys.abilities ?? {})) {
-    abilities[id] = { label: CONFIG.DND5E.abilities[id]?.label ?? id, check: num(a.check?.value ?? a.mod) ?? 0, save: num(a.save?.value ?? a.save) ?? 0 };
+    // roll.mode: the advantage (1) or disadvantage (-1) dnd5e worked out from conditions and effects.
+    abilities[id] = {
+      label: CONFIG.DND5E.abilities[id]?.label ?? id,
+      check: num(a.check?.value ?? a.mod) ?? 0,
+      save: num(a.save?.value ?? a.save) ?? 0,
+      checkMode: num(a.check?.roll?.mode) ?? 0,
+      saveMode: num(a.save?.roll?.mode) ?? 0,
+    };
   }
   const skills = {};
-  for (const [id, s] of Object.entries(sys.skills ?? {})) skills[id] = { label: CONFIG.DND5E.skills[id]?.label ?? id, total: num(s.total) ?? 0 };
+  for (const [id, s] of Object.entries(sys.skills ?? {})) {
+    skills[id] = { label: CONFIG.DND5E.skills[id]?.label ?? id, total: num(s.total) ?? 0, mode: num(s.roll?.mode) ?? 0, ability: s.ability };
+  }
   const tools = {};
   for (const [id, t] of Object.entries(sys.tools ?? {})) tools[id] = { label: toolLabel(id), total: num(t.total) ?? 0 };
 
@@ -79,7 +100,13 @@ export async function rollables(actor) {
         // labels.modifier is the deterministic bonus; labels.toHit can contain dice (e.g. Bless → "+5+1d4").
         const toHit = num(parseInt(act.labels?.modifier, 10)) ?? toHitNumber(act.labels?.toHit);
         if (toHit === null) continue;
-        attacks.push({ id: `${item.id}:${act.id}`, name: multiple && act.name ? `${item.name} (${act.name})` : item.name, toHit, damage: damageParts(act) });
+        attacks.push({
+          id: `${item.id}:${act.id}`,
+          name: multiple && act.name ? `${item.name} (${act.name})` : item.name,
+          toHit,
+          damage: damageParts(act),
+          range: act.attack?.type?.value === 'ranged' ? 'ranged' : 'melee',
+        });
       } else if (act.type === 'save') {
         // Spells and features with a save (Fireball, Breath Weapon): the bot rolls the targets' saves.
         const damage = damageParts(act);
@@ -107,6 +134,10 @@ export async function rollables(actor) {
     skills,
     tools,
     init: num(sys.attributes?.init?.total),
+    initMode: num(sys.attributes?.init?.roll?.mode) ?? 0,
+    concentration: concentrationData(sys),
+    // 2024 grapple/shove are saves against 8 + Str + proficiency; 2014's are Athletics contests.
+    grappleDC: globalThis.dnd5e?.settings?.rulesVersion === 'modern' && actor.type === 'character' ? num(sys.abilities?.str?.dc) : null,
     attacks,
     saveDamage,
     hitDice,

@@ -84,8 +84,24 @@ async function applyDamageAction(a) {
     const labels = Object.fromEntries(
       Object.entries({ ...CONFIG.DND5E.damageTypes, ...CONFIG.DND5E.healingTypes }).map(([key, v]) => [key, v?.label ?? key]),
     );
-    await actor.applyDamage(dnd5eDamages(parts, labels));
-    return;
+    const concentrating = actor.concentration?.effects?.size > 0;
+    const hp = () => (actor.system.attributes.hp?.value ?? 0) + (actor.system.attributes.hp?.temp ?? 0);
+    const before = hp();
+    // The bot asks for the concentration save on Discord, so dnd5e's own chat prompt is skipped.
+    const hook = concentrating
+      ? Hooks.on('preUpdateActor', (doc, changes, options) => {
+          if (doc.id === actor.id) options.dnd5e = { ...(options.dnd5e ?? {}), concentrationCheck: false };
+        })
+      : null;
+    try {
+      await actor.applyDamage(dnd5eDamages(parts, labels));
+    } finally {
+      if (hook !== null) Hooks.off('preUpdateActor', hook);
+    }
+    const taken = before - hp();
+    if (!concentrating || taken <= 0) return undefined;
+    const spells = [...(actor.concentration.items ?? [])].map((i) => i.name).filter(Boolean);
+    return { concentration: { dc: actor.getConcentrationDC(taken), damage: taken, spells } };
   }
   const DamageRoll = CONFIG.Dice.rolls.find((r) => r.name === 'DamageRoll');
   if (!DamageRoll) throw new Error('this system cannot apply damage automatically');
@@ -111,12 +127,27 @@ async function conditionAction(a) {
   if (a.actorId) actor = game.actors.get(a.actorId);
   else actor = (game.scenes.get(a.sceneId) ?? game.scenes.active)?.tokens.get(a.tokenId)?.actor;
   if (!actor) throw new Error(a.actorId ? 'character not found' : 'target token is no longer on its scene');
+  if (game.system.id === 'dnd5e') {
+    // 5e conditions are status effects (Grappled, Prone, …); turning one on twice keeps it on.
+    for (const { slug } of a.conditions ?? []) await actor.toggleStatusEffect(slug, { active: true });
+    return;
+  }
   if (typeof actor.increaseCondition !== 'function') throw new Error('this system cannot apply conditions');
   for (const { slug, value } of a.conditions ?? []) {
     const existing = actor.itemTypes?.condition?.find((c) => c.slug === slug && !c.isLocked);
     if (!existing) await actor.increaseCondition(slug, value ? { value } : {});
     else if (value && (existing.value ?? 0) < value) await game.pf2e.ConditionManager.updateConditionValue(existing.id, actor, value);
   }
+}
+
+/** A failed 5e concentration save on Discord: end the creature's concentration. */
+async function endConcentrationAction(a) {
+  let actor;
+  if (a.actorId) actor = game.actors.get(a.actorId);
+  else actor = (game.scenes.get(a.sceneId) ?? game.scenes.active)?.tokens.get(a.tokenId)?.actor;
+  if (!actor) throw new Error(a.actorId ? 'character not found' : 'target token is no longer on its scene');
+  if (typeof actor.endConcentration !== 'function') throw new Error('this system has no concentration');
+  await actor.endConcentration();
 }
 
 /** Change the PC's Hero Points: a reroll spends one (no delta), the GM's /hero gives or takes. */
@@ -188,7 +219,7 @@ async function activateSceneAction(a) {
   if (!scene.active) await scene.activate();
 }
 
-const ACTIONS = { activateScene: activateSceneAction, moveToken: moveTokenAction, kingdom: kingdomAction, applyDamage: applyDamageAction, heroPoint: heroPointAction, initiative: initiativeAction, recovery: recoveryAction, condition: conditionAction, deathSave: deathSaveAction };
+const ACTIONS = { activateScene: activateSceneAction, moveToken: moveTokenAction, kingdom: kingdomAction, applyDamage: applyDamageAction, heroPoint: heroPointAction, initiative: initiativeAction, recovery: recoveryAction, condition: conditionAction, deathSave: deathSaveAction, endConcentration: endConcentrationAction };
 
 /** Carry out what Discord queued (apply damage, spend Hero Points) and report back. */
 export async function processActions() {
@@ -200,8 +231,9 @@ export async function processActions() {
     try {
       const run = ACTIONS[a.type];
       if (!run) throw new Error(`unknown action ${a.type}`);
-      await run(a);
-      results.push({ id: a.id, ok: true });
+      // An action may report back more than ok (applied 5e damage: a concentration save is due).
+      const extra = await run(a);
+      results.push({ id: a.id, ok: true, ...(extra && typeof extra === 'object' ? extra : {}) });
     } catch (err) {
       console.warn(`squire | action ${a.id} (${a.type}) failed`, err);
       results.push({ id: a.id, ok: false, error: err.message });

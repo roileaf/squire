@@ -85,6 +85,11 @@ export async function createStore(dataDir) {
         const action = (data.actions ?? []).find((a) => a.id === Number(r.id) && a.worldId === worldId && a.state === 'pending');
         if (!action) continue;
         Object.assign(action, r.ok ? { state: 'applied', appliedAt: new Date().toISOString() } : { state: 'failed', error: String(r.error ?? 'failed') });
+        // Applied 5e damage to a concentrating creature: the save it now owes.
+        const c = r.ok && action.type === 'applyDamage' ? r.concentration : null;
+        if (c && Number.isInteger(c.dc) && c.dc > 0 && c.dc < 100) {
+          action.concentration = { dc: c.dc, spells: (Array.isArray(c.spells) ? c.spells : []).map((s) => String(s).slice(0, 100)).slice(0, 5) };
+        }
         done.push(action);
       }
       // Keep the queue small: drop finished actions older than 30 days.

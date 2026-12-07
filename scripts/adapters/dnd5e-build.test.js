@@ -83,6 +83,57 @@ test('save spells become spell-save rollables (Dex save, DC, half on a success)'
 
 test('5e target: AC and its rolls', async () => {
   const { dnd5eTarget } = await import('./dnd5e-build.js');
-  assert.deepEqual(dnd5eTarget({ tokenId: 't', sceneId: 's', name: 'Goblin', ac: 15 }), { tokenId: 't', sceneId: 's', name: 'Goblin', img: null, ac: 15, offGuard: false, weaknesses: [] });
+  assert.deepEqual(dnd5eTarget({ tokenId: 't', sceneId: 's', name: 'Goblin', ac: 15 }), { tokenId: 't', sceneId: 's', name: 'Goblin', img: null, ac: 15, offGuard: false, weaknesses: [], statuses: [] });
+  assert.deepEqual(dnd5eTarget({ tokenId: 't', name: 'Goblin', ac: 15, statuses: ['prone'] }).statuses, ['prone']);
   assert.equal(dnd5eTarget({ tokenId: 't', name: 'x', ac: undefined }), null);
+});
+
+test('the advantage dnd5e worked out becomes defaultMode; a skill also takes its ability check mode', () => {
+  const r = byKey(
+    dnd5eRollables({
+      abilities: { str: { label: 'Strength', check: 3, save: 5, checkMode: -1, saveMode: 0 }, dex: { label: 'Dexterity', check: 2, save: 2, checkMode: 0, saveMode: 1 } },
+      skills: { ath: { label: 'Athletics', total: 5, mode: 0, ability: 'str' }, acr: { label: 'Acrobatics', total: 2, mode: 1, ability: 'str' }, ste: { label: 'Stealth', total: 2, mode: 1, ability: 'dex' } },
+      init: 2,
+      initMode: 1,
+    }),
+  );
+  assert.equal(r['check:str'].defaultMode, 'disadvantage');
+  assert.equal(r['save:str'].defaultMode, undefined);
+  assert.equal(r['save:dex'].defaultMode, 'advantage');
+  assert.equal(r['skill:ath'].defaultMode, 'disadvantage');
+  assert.equal(r['skill:acr'].defaultMode, undefined); // advantage and disadvantage cancel
+  assert.equal(r['skill:ste'].defaultMode, 'advantage');
+  assert.equal(r.initiative.defaultMode, 'advantage');
+});
+
+test('attacks say whether they are melee or ranged', () => {
+  const r = byKey(dnd5eRollables({ attacks: [{ id: 'bow', name: 'Longbow', toHit: 5, damage: [], range: 'ranged' }, { id: 'sw', name: 'Sword', toHit: 5, damage: [] }] }));
+  assert.equal(r['attack:bow'].range, 'ranged');
+  assert.equal(r['attack:sw'].range, 'melee');
+});
+
+test('grapple and shove (2024 rules): one creature saves with Str or Dex against 8 + Str + proficiency', () => {
+  const r = byKey(dnd5eRollables({ grappleDC: 13 }));
+  assert.deepEqual(r.grapple, {
+    key: 'grapple',
+    label: 'Grapple (DC 13)',
+    group: 'Action',
+    dice: '',
+    mod: 0,
+    rule: 'spell-save',
+    modes: [],
+    single: true,
+    save: { stat: 'str', stats: ['str', 'dex'], dc: 13 },
+    outcomes: { 1: { conditions: [{ slug: 'grappled' }] } },
+  });
+  assert.deepEqual(r['shove:prone'].outcomes, { 1: { conditions: [{ slug: 'prone' }] } });
+  assert.equal(r['shove:prone'].label, 'Shove: Prone (DC 13)');
+  assert.equal(r['shove:push'].label, 'Shove: Push 5 ft (DC 13)');
+  assert.deepEqual(r['shove:push'].outcomes, { 1: { text: 'Pushed 5 feet away' } });
+  assert.equal(byKey(dnd5eRollables({})).grapple, undefined);
+});
+
+test('concentration save: its own bonus and advantage (War Caster)', () => {
+  const r = byKey(dnd5eRollables({ concentration: { save: 6, mode: 1 } }));
+  assert.deepEqual(r.concentration, { key: 'concentration', label: 'Concentration Save', group: 'Save', dice: 'd20', mod: 6, rule: 'pass-fail', modes: ADV, defaultMode: 'advantage' });
 });
