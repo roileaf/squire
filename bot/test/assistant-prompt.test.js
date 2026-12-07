@@ -194,9 +194,15 @@ test('summaryMergePrompt merges part notes into the five-heading draft', () => {
 
 test('summaries open with a chronological "What happened" recap', () => {
   for (const p of [summaryPrompt('[10:00:00] Ann: hi'), summaryPartPrompt('[10:00:00] Ann: hi', 1, 2), summaryMergePrompt(['a', 'b'])]) {
-    assert.match(p.volatile, /What happened, Places, NPCs met, Decisions, Open threads, Improvised facts/);
+    assert.match(p.volatile, /What happened, Places, Characters met, Decisions, Open threads, Improvised facts/);
     assert.match(p.volatile, /in order/i);
   }
+});
+
+test('summaries leave out clock times and keep the players off the characters list', () => {
+  const p = summaryPrompt('[10:00:00] Ann: hi');
+  assert.match(p.system, /never include clock times/i);
+  assert.match(p.system, /Under Characters met, list only characters played by the GM/);
 });
 
 test('a partial merge asks for combined notes, not the final draft', () => {
@@ -248,5 +254,19 @@ test('compact prompt keeps journals and table talk as data', () => {
 test('summary language line covers the headings too', () => {
   for (const p of [summaryPrompt('[10:00:00] Ann: נכנסים לבקתה'), summaryPartPrompt('[10:00:00] Ann: נכנסים לבקתה', 1, 2), summaryMergePrompt(['a'], '[10:00:00] Ann: נכנסים לבקתה')]) {
     assert.match(p.volatile, /Write your entire answer in Hebrew, headings included\.$/);
+  }
+});
+
+test('summary rules: exact numbers and places, nothing added, no niqqud', () => {
+  assert.match(SUMMARY_SYSTEM_PROMPT, /numbers.*exactly/i);
+  assert.match(SUMMARY_SYSTEM_PROMPT, /never add/i);
+  assert.match(SUMMARY_SYSTEM_PROMPT, /vowel marks/i);
+});
+
+test('summary prompts name the speakers as people at the table, not NPCs', () => {
+  const talk = '[10:00:00] Roi - DM: נכנסים לבקתה\n[10:00:05] Dana: אני שואלת את בוקן\n[10:00:09] Roi - DM: הוא עונה\n[10:00:12] Valeros: אני תוקף';
+  for (const p of [summaryPrompt(talk), summaryPartPrompt(talk, 1, 2), summaryMergePrompt(['a'], talk)]) {
+    assert.match(p.volatile, /People at the table[^\n]*Roi - DM, Dana, Valeros/);
+    assert.match(p.volatile, /not NPCs/);
   }
 });

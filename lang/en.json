@@ -82,7 +82,10 @@
       "Busy": "An upload is already running.",
       "Progress": "Uploading {label} ({done} of {total} done)…",
       "LastUpload": "Last upload: {entries} entries from {packs} compendiums, {time}",
-      "Never": "Not uploaded yet."
+      "Never": "Not uploaded yet.",
+      "Filter": "Filter compendiums",
+      "All": "All",
+      "None": "None"
     },
     "Assistant": {
       "Title": "Live assistant",

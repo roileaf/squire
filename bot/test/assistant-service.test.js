@@ -279,6 +279,14 @@ test('stop clears transcript and presence; summary before stop keeps it until re
   assert.equal(transcript.lines('w1').length, 0);
 });
 
+test('a failed summary keeps the transcript so the GM can retry', async () => {
+  const failing = { provider: 'openai', async *ask() { throw new Error('stream interrupted'); } };
+  const { assistant, transcript } = setup({ summarizer: { llm: failing, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  await assert.rejects(assistant.summary('w1'), /stream interrupted/);
+  assert.equal(transcript.lines('w1').length, 1);
+});
+
 test('summary on empty transcript is 400', async () => {
   const { assistant } = setup();
   await assert.rejects(assistant.summary('w1'), (e) => e.status === 400 && e.message === 'Nothing was transcribed yet.');
@@ -644,4 +652,11 @@ test('with a Fast-tier model, quick buttons and Fast questions go local; NPC and
   assert.equal(local.length, 2);
   assert.deepEqual(prompts.map((p) => p.model), ['sonnet', 'sonnet']);
   assert.doesNotMatch(prompts[0].volatile, /^## Task/);
+});
+
+test('summary output loses Hebrew vowel marks but keeps maqaf and letters', async () => {
+  const md = { provider: 'openai', async *ask() { yield 'דֵּיוּחַ קְצָר על בית־הספר'; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), 'דיוח קצר על בית־הספר');
 });

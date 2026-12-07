@@ -22,6 +22,10 @@ export const SUMMARY_SYSTEM_PROMPT = [
   '- Write in the language mostly spoken in the table talk.',
   '- Cover the whole session; be complete but concise. Use plain text bullets under the requested headings.',
   '- Stay faithful to what was said. Mark guesses and unclear parts as uncertain.',
+  '- Copy numbers, names and places exactly as they appear in the table talk or notes; never change a number or rename a place. Never add places, events or details that were not said.',
+  '- Under Characters met, list only characters played by the GM (NPCs), never the players or their characters.',
+  '- Never include clock times or timestamps from the table talk.',
+  '- Write Hebrew without vowel marks (niqqud).',
   '- Summarise what happened in the game world. Leave out table chatter: dice results, rules questions, whose turn it is, food and drinks, jokes, and talk about the players themselves.',
   '- Under Improvised facts, list only new facts about the game world (names, places, history) that seem made up at the table.',
   '- The table talk is speech-to-text and contains errors; infer carefully.',
@@ -198,13 +202,28 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
   return { system: SYSTEM_PROMPT, stable: stableParts.join('\n\n'), story, volatile: volatileParts.join('\n\n') };
 }
 
-const SUMMARY_HEADINGS = 'What happened, Places, NPCs met, Decisions, Open threads, Improvised facts';
+const SUMMARY_HEADINGS = 'What happened, Places, Characters met, Decisions, Open threads, Improvised facts';
 // The recap the GM reads first: the story of the session, not a list of facts.
 const RECAP_RULE = 'Under What happened, tell the events in order, as the story of the session (who did what, where, and how it turned out); it is the longest section.';
 
+/** Unique speaker names from "[hh:mm:ss] Name: text" lines, in order of first appearance. */
+const speakersOf = (talk) => [
+  ...new Set(
+    String(talk ?? '')
+      .split('\n')
+      .map((l) => /^\[[^\]]*\]\s*([^:]+):/.exec(l)?.[1]?.trim())
+      .filter(Boolean),
+  ),
+];
+
+/** Closing lines of every summary prompt: who is at the table, then the answer language (last). */
 const inLanguage = (text, transcriptText) => {
+  const who = speakersOf(transcriptText);
+  const people = who.length
+    ? `\n\nPeople at the table (the GM and the players, speaking as themselves or as their characters; they and their characters are not NPCs): ${who.join(', ')}.`
+    : '';
   const lang = answerLanguage({ transcript: transcriptText });
-  return lang ? `${text}\n\nWrite your entire answer in ${lang}, headings included.` : text;
+  return `${text}${people}${lang ? `\n\nWrite your entire answer in ${lang}, headings included.` : ''}`;
 };
 
 export function summaryPrompt(transcriptText) {

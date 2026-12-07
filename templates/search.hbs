@@ -1,16 +1,25 @@
-<div class="squire-body">
+<div class="squire-body squire-search">
   <p class="hint">{{localize "SQUIRE.Search.Hint"}}</p>
+  <input type="search" class="squire-filter" placeholder="{{localize "SQUIRE.Search.Filter"}}" aria-label="{{localize "SQUIRE.Search.Filter"}}">
+
   <div class="squire-packs">
     {{#each groups}}
-    <fieldset>
-      <legend>{{label}}</legend>
-      {{#each packs}}
-      <label class="squire-pack">
-        <input type="checkbox" name="pack.{{id}}" {{#if checked}}checked{{/if}}>
-        {{label}}
-      </label>
-      {{/each}}
-    </fieldset>
+    <section class="squire-group">
+      <header class="squire-group-head">
+        <h4>{{label}}</h4>
+        <span class="squire-count">{{checkedCount}} / {{packs.length}}</span>
+        <button type="button" class="squire-mini" data-action="checkAll" data-group="{{@index}}">{{localize "SQUIRE.Search.All"}}</button>
+        <button type="button" class="squire-mini" data-action="checkNone" data-group="{{@index}}">{{localize "SQUIRE.Search.None"}}</button>
+      </header>
+      <div class="squire-group-list" data-group="{{@index}}">
+        {{#each packs}}
+        <label class="squire-pack" data-label="{{label}}">
+          <input type="checkbox" name="pack.{{id}}" {{#if checked}}checked{{/if}}>
+          <span>{{label}}</span>
+        </label>
+        {{/each}}
+      </div>
+    </section>
     {{/each}}
   </div>
 

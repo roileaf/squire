@@ -206,18 +206,121 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   --dr-crit-failure: var(--color-pf-text-critical-failure, rgb(255, 0, 0));
 }
 /* ---------- Searchable compendiums ---------- */
-.squire-setup .squire-packs {
+#squire-search {
+  --sq-line: color-mix(in srgb, currentColor 18%, transparent);
+  --sq-surface: color-mix(in srgb, currentColor 5%, transparent);
+  --sq-muted: color-mix(in srgb, currentColor 60%, transparent);
+}
+/* The window clips its content, so every level down to the list must be allowed to shrink. */
+#squire-search .window-content {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.squire-setup .squire-search {
   flex: 1;
+  min-height: 0;
+  gap: 0.6rem;
+  padding: 0.75rem;
+}
+.squire-search .hint {
+  margin: 0;
+  font-size: var(--font-size-12, 0.8rem);
+  color: var(--sq-muted);
+}
+.squire-search .squire-filter {
+  flex: none;
+  width: 100%;
+}
+.squire-setup .squire-packs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-inline-end: 0.25rem;
+}
+.squire-search .squire-group {
+  border: 1px solid var(--sq-line);
+  border-radius: 6px;
+  background: var(--sq-surface);
+}
+.squire-search .squire-group[hidden],
+.squire-search .squire-pack[hidden] { display: none; }
+.squire-search .squire-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--sq-line);
+  background: var(--color-cool-5, #1f1f24);
+  border-radius: 6px 6px 0 0;
+}
+.theme-light .squire-search .squire-group-head { background: var(--color-light-2, #e8e6df); }
+.squire-search .squire-group-head h4 {
+  flex: 1;
+  margin: 0;
+  border: none;
+  font-size: var(--font-size-14, 0.9rem);
+  font-weight: bold;
+}
+.squire-search .squire-count {
+  font-size: var(--font-size-12, 0.8rem);
+  color: var(--sq-muted);
+  font-variant-numeric: tabular-nums;
+}
+.squire-search .squire-mini {
+  flex: none;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0.1rem 0.5rem;
+  font-size: var(--font-size-12, 0.8rem);
+  line-height: 1.4;
+}
+.squire-search .squire-group-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.1rem 0.75rem;
+  padding: 0.4rem 0.6rem 0.5rem;
 }
 .squire-setup .squire-pack {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.15rem 0.25rem;
+  border-radius: 4px;
+  font-size: var(--font-size-13, 0.85rem);
+  cursor: pointer;
 }
+.squire-setup .squire-pack:hover { background: var(--sq-surface); }
+.squire-setup .squire-pack input {
+  --checkbox-size: var(--font-size-16, 1rem);
+  flex: none;
+  margin: 0;
+}
+.squire-setup .squire-pack span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.squire-search .squire-status,
+.squire-search .form-footer { flex: none; }
+.squire-search .form-footer {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+}
+.squire-search .form-footer button { flex: 1; margin: 0; }
+.squire-search .squire-status { font-size: var(--font-size-12, 0.8rem); color: var(--sq-muted); }
 
 /* ---------- Live assistant window ---------- */
 .squire-assistant {

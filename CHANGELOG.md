@@ -10,6 +10,9 @@ Update the bot.
 - Assistant: the transcript list follows the newest line instead of jumping to the top.
 - Assistant: summaries open with "What happened", the story of the session in order, and leave out table chatter.
 - Assistant: branch headings in NPC answers ("If they press:") come out in the answer's language, not English.
+- Assistant: summaries keep numbers, names and places as said, don't list the players' characters as NPCs, and drop Hebrew vowel marks.
+- Searchable compendiums window: scrolls again, shows compendiums in a compact grid with a filter box and All/None per group, and keeps your unsaved ticks while an upload runs.
+- Assistant: if a summary fails (for example, the model server restarts), the transcript is kept so you can press Summary again.
 
 ## 1.0.0
 

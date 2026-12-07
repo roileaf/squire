@@ -67,6 +67,8 @@ function plainSummary(text) {
     .replace(/\*\*/g, '')
     .replace(/^#{1,6}[ \t]+/gm, '')
     .replace(/^([ \t]*)\*[ \t]+/gm, '$1- ')
+    // Hebrew vowel and cantillation marks (models add them at random); keeps maqaf, sof pasuq and letters.
+    .replace(/[֑-ׇֽֿׁׂׅׄ]/g, '')
     .trim();
 }
 
@@ -301,6 +303,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     if (!lines.length) throw new AssistantError('Nothing was transcribed yet.', 400);
     const holder = session?.world === world ? session : null;
     if (holder) holder.summaryPending++;
+    let done = false;
     try {
       // A separate summary model (e.g. local) can take long transcripts in parts, then merge the notes.
       const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = summarizer ?? {};
@@ -310,7 +313,11 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
         return text;
       };
       const all = transcript.format(lines);
-      if (!(chunkChars > 0) || all.length <= chunkChars) return plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
+      if (!(chunkChars > 0) || all.length <= chunkChars) {
+        const text = plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
+        done = true;
+        return text;
+      }
       const parts = chunkLines(lines, transcript.format, chunkChars);
       let notes = [];
       for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length), PART_MAX_TOKENS));
@@ -322,12 +329,15 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
         }
         notes = merged;
       }
-      return plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
+      const text = plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
+      done = true;
+      return text;
     } finally {
       if (holder) holder.summaryPending--;
       // Clear once nothing else is summarising and this session is over (compare sessions, not worlds).
+      // A failed summary keeps the transcript (it still expires by age) so the GM can retry.
       const over = holder ? session !== holder : session?.world !== world;
-      if (over && !(holder?.summaryPending > 0)) transcript.clear(world);
+      if (done && over && !(holder?.summaryPending > 0)) transcript.clear(world);
     }
   }
 
