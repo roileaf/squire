@@ -167,7 +167,9 @@ async function pinnedPart(pins) {
     const doc = await fromUuid(pin.uuid).catch(() => null);
     if (!doc) continue;
     if (doc.documentName === 'Actor') {
-      items.push({ kind: 'Actor', name: doc.name, text: actorPin(doc) });
+      // Say whose character it is, so the model doesn't voice a player's hero as an NPC.
+      const kind = doc.hasPlayerOwner || doc.type === 'character' ? 'Player character' : doc.type === 'npc' ? 'NPC' : 'Actor';
+      items.push({ kind, name: doc.name, text: actorPin(doc) });
       continue;
     }
     const pages = doc.documentName === 'JournalEntryPage'

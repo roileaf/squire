@@ -110,6 +110,7 @@
       "SourcesHint": "What was sent with this question: journals, scene, notes and the story passages the search picked.",
       "ClearTranscript": "Clear the transcript (start fresh, keep listening)",
       "UsageHint": "Estimated Claude tokens: the last question sent and received, and the total since you started listening.",
+      "ModelHint": "The model that wrote this answer.",
       "Empty": "Ask a question or pick a prompt above. The answer streams in here.",
       "Saved": "Saved to the Assistant Notes journal.",
       "EndSession": "End session and summarise",
@@ -133,9 +134,10 @@
       },
       "Local": {
         "Summary": "Summaries on the local model",
-        "Fast": "Quick answers on the local model",
+        "Fast": "Quick buttons on the local model",
+        "Typed": "Typed questions on the local model too",
         "NotSetUp": "The bot has no local model for this (see ASSISTANT_SUMMARY_LLM / ASSISTANT_FAST_LLM in its .env).",
-        "Hint": "Untick to use Claude instead, e.g. when the GPU is busy. The NPC button and Deep always use Claude."
+        "Hint": "Untick to use Claude instead, e.g. when the GPU is busy. Typed questions use Claude unless you tick them; small local models get long chapters wrong. The NPC button and Deep always use Claude."
       },
       "SttDown": "The transcriber isn't working, so the assistant can't hear the table. Check that the speech-to-text service is running.",
       "NoToken": "Select the NPC's token first.",

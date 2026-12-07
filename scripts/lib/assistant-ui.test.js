@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions, sourceTitles } from './assistant-ui.js';
+import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './assistant-ui.js';
 
 test('sourceTitles lists every source, past the six the line shows', () => {
   const sections = Array.from({ length: 9 }, (_, i) => ({ title: `S${i}`, text: 'x' }));
@@ -13,9 +13,27 @@ test('localOptions shows each local model, greyed out when the bot has none', ()
   assert.deepEqual(opts, [
     { key: 'summary', model: 'squire-moe', available: true, checked: false },
     { key: 'fast', model: null, available: false, checked: true },
+    { key: 'typed', model: null, available: false, checked: false },
   ]);
-  // No status yet (or an older bot): both unavailable, ticks kept as saved.
-  assert.deepEqual(localOptions(null, { summary: true, fast: true }).map((o) => o.available), [false, false]);
+  // No status yet (or an older bot): all unavailable, ticks kept as saved.
+  assert.deepEqual(localOptions(null, { summary: true, fast: true }).map((o) => o.available), [false, false, false]);
+});
+
+test('typed questions use the local model only when the GM opts in', () => {
+  const opts = localOptions({ local: { summary: null, fast: 'squire-gemma' } }, {});
+  assert.deepEqual(opts.find((o) => o.key === 'typed'), { key: 'typed', model: 'squire-gemma', available: true, checked: false });
+  assert.equal(askLocal({}, 'here'), true);
+  assert.equal(askLocal({ fast: false }, 'here'), false);
+  assert.equal(askLocal({}, undefined), false);
+  assert.equal(askLocal({ typed: true }, undefined), true);
+  // Typed on local still needs the local model switched on.
+  assert.equal(askLocal({ typed: true, fast: false }, undefined), false);
+});
+
+test('modelBadge names the model that answered', () => {
+  assert.equal(modelBadge({ model: 'squire-gemma', local: true }), 'squire-gemma · local');
+  assert.equal(modelBadge({ model: 'haiku', local: false }), 'haiku');
+  assert.equal(modelBadge({}), '');
 });
 
 test('quickQuery searches for the NPC, actor, scene and template words, not the key', () => {

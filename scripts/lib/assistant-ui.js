@@ -43,10 +43,26 @@ export function quickRequest({ quick, typed = '', token } = {}) {
  * has for it. A job without a local model on the bot is shown greyed out.
  */
 export function localOptions(status, prefs = {}) {
-  return ['summary', 'fast'].map((key) => {
+  const opts = ['summary', 'fast'].map((key) => {
     const model = status?.local?.[key] ?? null;
     return { key, model, available: !!model, checked: prefs[key] !== false };
   });
+  // Typed questions run on the fast local model too, but only when the GM opts in: small local
+  // models handle the quick buttons well and open questions over long pinned chapters poorly.
+  const fast = status?.local?.fast ?? null;
+  return [...opts, { key: 'typed', model: fast, available: !!fast, checked: prefs.typed === true }];
+}
+
+/** Whether this ask should go to the local model: quick buttons by default, typed questions on opt-in. */
+export function askLocal(prefs = {}, quick) {
+  if (prefs?.fast === false) return false;
+  return quick ? true : prefs?.typed === true;
+}
+
+/** The answer header's model label, e.g. "squire-gemma · local" or "haiku". */
+export function modelBadge({ model, local } = {}) {
+  if (!model) return '';
+  return local ? `${model} · local` : model;
 }
 
 export function statusKey({ status, error, channels, channel } = {}) {

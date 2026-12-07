@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-Update the Foundry module.
+Update the Foundry module and the bot.
+
+- Assistant: typed questions now go to Claude even when a local model is set up; the local model keeps the quick buttons. Tick **Typed questions on the local model too** in Options to send them local as well. Small local models got long pinned chapters wrong in testing.
+- Assistant: pinned items are treated as reference material. The model no longer speaks as a pinned character unless asked, and a pinned player character is marked as one, so it isn't voiced as an NPC.
+- Assistant: the answer header shows which model wrote the answer (dashed outline when it ran locally).
+- Assistant: the quick buttons sit on one row (hover shows the full label), and NPC branch lines and speech bars are quieter.
 
 - Assistant: drop journals, journal pages or actors on the assistant window (or press **Pin selected** for the selected tokens) to pin them. Pinned items show as chips above the question and go with every question until you remove them. A pinned actor goes whole; a pinned journal (even a whole chapter) sends the parts that match the question, in chapter order.
 - Assistant: Enter sends the question; Shift+Enter starts a new line.

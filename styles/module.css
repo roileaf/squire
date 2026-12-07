@@ -481,16 +481,31 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   border-color: var(--sq-accent);
   color: var(--sq-accent);
 }
+/* one row of quick prompts; each shrinks to fit and shows its full text on hover */
 .squire-assistant .squire-quick {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
+  display: flex;
+  gap: 0.3rem;
 }
 .squire-assistant .squire-quick .squire-chip {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 0 0.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.squire-assistant .squire-model {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--sq-line);
+  border-radius: 999px;
+  color: var(--sq-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.squire-assistant .squire-model.local { border-style: dashed; }
 
 /* answer */
 .squire-assistant .squire-answer-panel {
@@ -571,13 +586,13 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-label { font-weight: 700; }
 /* branch headings in an NPC passage: "If they press" */
 .squire-assistant .squire-answer h4.squire-branch {
-  margin: 0.9rem 0 0.3rem;
-  padding: 0 0 0.15rem;
+  margin: 0.8rem 0 0.25rem;
+  padding: 0;
   border: none;
-  border-bottom: 1px solid var(--sq-line);
-  color: var(--sq-accent);
-  font-size: 0.95em;
-  font-weight: 700;
+  color: var(--sq-muted);
+  font-size: 0.9em;
+  font-weight: 600;
+  font-style: italic;
   text-align: start;
 }
 .squire-assistant .squire-answer h4.squire-branch:first-child { margin-top: 0; }
@@ -589,7 +604,7 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-speech { font-weight: 600; }
 .squire-assistant .squire-answer p.squire-say {
   padding: 0.35rem 0.6rem;
-  border-inline-start: 3px solid var(--sq-accent);
+  border-inline-start: 3px solid var(--sq-line);
   border-radius: 0 6px 6px 0;
   background: var(--sq-surface);
   font-size: 1.05em;

@@ -79,6 +79,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
 
     const controller = new AbortController();
     let promptTokens = 0;
+    let by = null;
     // The response's close (not the request's, which fires once the body is read) means the client went away.
     reply.raw.on('close', () => {
       if (!reply.raw.writableFinished) controller.abort();
@@ -94,8 +95,9 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         local: local !== false,
         language: typeof language === 'string' && LANGUAGE.test(language) ? language : undefined,
         signal: controller.signal,
-        onPrompt: (tokens) => {
+        onPrompt: (tokens, answeredBy) => {
           promptTokens = tokens;
+          by = answeredBy ?? null;
         },
       })
       [Symbol.asyncIterator]();
@@ -118,7 +120,9 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         'cache-control': 'no-store',
         // Estimated prompt size, for the window's usage readout.
         'x-squire-prompt-tokens': String(promptTokens),
-        'access-control-expose-headers': 'x-squire-prompt-tokens',
+        // Which model answered, for the window's answer header.
+        ...(by?.model ? { 'x-squire-model': String(by.model).replace(/[^\w.:\-/ ]/g, '').slice(0, 60), 'x-squire-local': by.local ? '1' : '0' } : {}),
+        'access-control-expose-headers': 'x-squire-prompt-tokens, x-squire-model, x-squire-local',
       });
       try {
         while (!step.done && !raw.destroyed) {

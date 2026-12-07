@@ -278,3 +278,12 @@ test('summary prompts name the speakers as people at the table, not NPCs', () =>
     assert.match(p.volatile, /not NPCs/);
   }
 });
+
+test('pinned items are reference, not a role to play, in both prompts', () => {
+  const context = { sections: [{ title: 'Pinned by the GM', text: 'Player character: Flint Glade\nA ranger.' }] };
+  for (const compact of [false, true]) {
+    const p = buildPrompt({ question: 'what is next?', context, compact });
+    assert.match(p.system, /Pinned by the GM[^\n]*reference/i);
+    assert.match(p.system, /player characters?[^\n]*not NPCs/i);
+  }
+});

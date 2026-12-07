@@ -227,6 +227,19 @@ test('ask sends the prompt size as an exposed header', async () => {
   assert.match(String(res.headers['access-control-expose-headers']), /x-squire-prompt-tokens/i);
 });
 
+test('ask names the answering model in exposed headers', async () => {
+  const app = await server(fake({
+    ask: async function* ({ onPrompt }) {
+      onPrompt?.(10, { model: 'squire-gemma', local: true });
+      yield 'a';
+    },
+  }));
+  const res = await app.inject({ method: 'POST', url: '/api/assistant/ask', headers: { ...auth, origin: ORIGIN }, payload: { world: 'A', question: 'q' } });
+  assert.equal(res.headers['x-squire-model'], 'squire-gemma');
+  assert.equal(res.headers['x-squire-local'], '1');
+  assert.match(String(res.headers['access-control-expose-headers']), /x-squire-model/i);
+});
+
 test('listen passes a cleaned vocabulary list', async () => {
   let seen;
   const app = await server(fake({ listen: async (a) => ((seen = a), { ok: true, channel: { id: a.channelId, name: 'T' } }) }));

@@ -654,6 +654,15 @@ test('with a Fast-tier model, quick buttons and Fast questions go local; NPC and
   assert.doesNotMatch(prompts[0].volatile, /^## Task/);
 });
 
+test('ask tells onPrompt which model answers', async () => {
+  const fastLlm = { llm: { provider: 'openai', async *ask() { yield 'local'; } }, model: 'squire-gemma' };
+  const { assistant } = setup({ fastLlm });
+  const seen = [];
+  await collect(assistant.ask({ world: 'w1', quick: 'here', onPrompt: (t, m) => seen.push(m) }));
+  await collect(assistant.ask({ world: 'w1', question: 'q', local: false, onPrompt: (t, m) => seen.push(m) }));
+  assert.deepEqual(seen, [{ model: 'squire-gemma', local: true }, { model: 'haiku', local: false }]);
+});
+
 test('local: false sends quick buttons and Fast questions to the main model instead', async () => {
   const local = [];
   const fastLlm = { llm: { provider: 'openai', async *ask(args) { local.push(args); yield 'local'; } }, model: 'squire-gemma' };

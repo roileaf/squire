@@ -20,15 +20,16 @@
   </div>
 
   <div class="squire-quick">
-    <button type="button" class="squire-chip" data-action="quick" data-quick="npc"><i class="fa-solid fa-comment-dots"></i> {{localize "SQUIRE.Assistant.Quick.Npc"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="here"><i class="fa-solid fa-eye"></i> {{localize "SQUIRE.Assistant.Quick.Here"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="next"><i class="fa-solid fa-forward"></i> {{localize "SQUIRE.Assistant.Quick.Next"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="name"><i class="fa-solid fa-signature"></i> {{localize "SQUIRE.Assistant.Quick.Name"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="npc" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Npc"}}"><i class="fa-solid fa-comment-dots"></i> {{localize "SQUIRE.Assistant.Quick.Npc"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="here" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Here"}}"><i class="fa-solid fa-eye"></i> {{localize "SQUIRE.Assistant.Quick.Here"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="next" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Next"}}"><i class="fa-solid fa-forward"></i> {{localize "SQUIRE.Assistant.Quick.Next"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="name" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Name"}}"><i class="fa-solid fa-signature"></i> {{localize "SQUIRE.Assistant.Quick.Name"}}</button>
   </div>
 
   <div class="squire-answer-panel">
     <header class="squire-panel-head">
       <span><i class="fa-solid fa-scroll"></i> {{localize "SQUIRE.Assistant.Answer"}}</span>
+      <span class="squire-model{{#unless model}} hidden{{/unless}}" data-tooltip="{{localize "SQUIRE.Assistant.ModelHint"}}">{{model}}</span>
       <span class="squire-spacer"></span>
       <span class="squire-usage" data-tooltip="{{localize "SQUIRE.Assistant.UsageHint"}}">{{usage}}</span>
       <button type="button" class="squire-icon" data-action="save" data-tooltip="{{localize "SQUIRE.Assistant.Save"}}" aria-label="{{localize "SQUIRE.Assistant.Save"}}"><i class="fa-solid fa-bookmark"></i></button>

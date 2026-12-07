@@ -297,7 +297,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       // Small local models follow a short, task-first prompt far better than the full rule set.
       compact: route.llm.provider === 'openai',
     });
-    onPrompt?.(estimateTokens(prompt));
+    onPrompt?.(estimateTokens(prompt), { model: route.model, local: route === fastLlm });
     yield* route.llm.ask({ ...prompt, model: route.model, signal });
   }
 

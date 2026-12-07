@@ -1,7 +1,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, pinOf } from './assistant-gather.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -121,6 +121,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   #question = '';
   #answer = '';
+  /** { model, local } of the last answer, from the bot's response headers. */
+  #answeredBy = null;
   #streaming = false;
   #controller = null;
   #depth = 'fast';
@@ -162,7 +164,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       packs,
       pins: getSetting('assistantPinned') ?? [],
       languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
-      local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${o.key === 'summary' ? 'Summary' : 'Fast'}` })),
+      local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${{ summary: 'Summary', fast: 'Fast', typed: 'Typed' }[o.key]}` })),
+      model: modelBadge(this.#answeredBy ?? {}),
     };
   }
 
@@ -284,6 +287,16 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return this.element?.querySelector('.squire-answer');
   }
 
+  /** Writes the answering model's badge in place (no re-render). */
+  #paintModel() {
+    const el = this.element?.querySelector('.squire-model');
+    if (!el) return;
+    const label = modelBadge(this.#answeredBy ?? {});
+    el.textContent = label;
+    el.classList.toggle('hidden', !label);
+    el.classList.toggle('local', !!this.#answeredBy?.local);
+  }
+
   /** Writes the usage readout in place (no re-render). */
   #paintUsage() {
     const el = this.element?.querySelector('.squire-usage');
@@ -317,6 +330,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#sources = '';
     this.#sourceList = [];
     this.#paintSources();
+    this.#answeredBy = null;
+    this.#paintModel();
     this.#lockForStream(true);
     this.#showThinking(true);
     let sent = 0;
@@ -329,11 +344,14 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, depth: this.#depth, context, local: getSetting('assistantLocal')?.fast !== false, language: getSetting('assistantLanguage') || undefined },
+        { world: world(), question, quick, target, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined },
         {
           signal: controller.signal,
           onResponse: (res) => {
             sent = Number(res.headers?.get?.('x-squire-prompt-tokens')) || 0;
+            const model = res.headers?.get?.('x-squire-model');
+            this.#answeredBy = model ? { model, local: res.headers.get('x-squire-local') === '1' } : null;
+            this.#paintModel();
           },
           onChunk: (text) => {
             this.#answer += text;
