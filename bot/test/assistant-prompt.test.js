@@ -191,3 +191,21 @@ test('summaryMergePrompt merges part notes into the five-heading draft', () => {
   assert.match(p.volatile, /draft/i);
   assert.match(p.volatile, /Hebrew/);
 });
+
+test('summaries open with a chronological "What happened" recap', () => {
+  for (const p of [summaryPrompt('[10:00:00] Ann: hi'), summaryPartPrompt('[10:00:00] Ann: hi', 1, 2), summaryMergePrompt(['a', 'b'])]) {
+    assert.match(p.volatile, /What happened, Places, NPCs met, Decisions, Open threads, Improvised facts/);
+    assert.match(p.volatile, /in order/i);
+  }
+});
+
+test('a partial merge asks for combined notes, not the final draft', () => {
+  const p = summaryMergePrompt(['a', 'b'], '', { final: false });
+  assert.match(p.volatile, /notes/i);
+  assert.doesNotMatch(p.volatile, /DRAFT/);
+});
+
+test('summaries leave out table chatter', () => {
+  assert.match(SUMMARY_SYSTEM_PROMPT, /chatter/i);
+  assert.match(SUMMARY_SYSTEM_PROMPT, /dice/i);
+});

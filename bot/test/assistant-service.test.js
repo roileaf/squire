@@ -602,3 +602,20 @@ test('summary output loses stray Markdown: bold, headings and star bullets', asy
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
   assert.equal(await assistant.summary('w1'), 'Draft\n\nPlaces:\n- the hut\n  - nested bold word\n- kept');
 });
+
+test('part notes too long for one merge are merged in rounds first', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield `N${asked.length}${'-'.repeat(120)}`; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: local, model: 'm', chunkChars: 300 } });
+  const at = Date.now();
+  for (let i = 0; i < 40; i++) transcript.add('w1', { userId: U1, name: 'Alice', text: `line ${i} ${'x'.repeat(40)}`, at: at + i });
+  await assistant.summary('w1');
+  const merges = asked.filter((a) => /Notes on part/.test(a.volatile));
+  assert.ok(merges.length >= 2, `merges: ${merges.length}`);
+  const final = asked.at(-1);
+  assert.match(final.volatile, /DRAFT/);
+  assert.equal(final.maxTokens, 8192);
+  for (const m of merges.slice(0, -1)) assert.doesNotMatch(m.volatile, /DRAFT/);
+  // every merge input stays near the chunk size (notes are 124 chars, so at most two fit with room)
+  for (const m of merges) assert.ok((m.volatile.match(/Notes on part/g) || []).length <= 3);
+});

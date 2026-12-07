@@ -8,7 +8,7 @@ function clock(ms) {
 }
 
 /** In-memory speech transcript per world. Never persisted or logged. */
-export function createTranscript({ maxAgeMs = 4 * HOUR_MS, now = Date.now } = {}) {
+export function createTranscript({ maxAgeMs = 6 * HOUR_MS, now = Date.now } = {}) {
   const worlds = new Map();
 
   return {

@@ -22,8 +22,11 @@ test('old lines are pruned on the next add', () => {
   const t = createTranscript({ now: () => now });
   t.add('A', { userId: U1, name: 'Ann', text: 'old', at: 0 });
   now = 5 * H;
+  t.add('A', { userId: U1, name: 'Ann', text: 'mid', at: now });
+  assert.deepEqual(t.lines('A').map((l) => l.text), ['old', 'mid'], 'a 5-hour session keeps its start');
+  now = 7 * H;
   t.add('A', { userId: U1, name: 'Ann', text: 'new', at: now });
-  assert.deepEqual(t.lines('A').map((l) => l.text), ['new']);
+  assert.deepEqual(t.lines('A').map((l) => l.text), ['mid', 'new']);
 });
 
 test('sinceMs filters', () => {
