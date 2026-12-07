@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Update the Foundry module and the bot.
+
+- Assistant: pick the answer language in the window's **Options** section (next to the local-model ticks). Auto keeps the old behaviour (the typed question, else the table talk); picking Hebrew makes quick buttons answer in Hebrew even before anyone has spoken.
+
 ## 1.1.0
 
 Update the Foundry module and the bot.

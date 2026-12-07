@@ -675,6 +675,12 @@ test('local: false summarises on the main deep model in one call', async () => {
   assert.equal(prompts[0].model, 'sonnet');
 });
 
+test('ask passes the chosen language into the prompt', async () => {
+  const { assistant, prompts } = setup();
+  await collect(assistant.ask({ world: 'w1', quick: 'here', language: 'Hebrew' }));
+  assert.match(prompts[0].volatile, /in Hebrew/);
+});
+
 test('status names the local models that are set up', () => {
   const llm = { provider: 'openai', async *ask() {} };
   const { assistant } = setup({ summarizer: { llm, model: 'squire-moe' }, fastLlm: { llm, model: 'squire-gemma' } });

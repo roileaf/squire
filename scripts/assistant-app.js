@@ -6,6 +6,20 @@ import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const APP_ID = `${MODULE_ID}-assistant`;
+/** Answer languages: [name sent to the model, label shown]. '' = Auto (follow the question / table talk). */
+const ANSWER_LANGUAGES = [
+  ['', ''],
+  ['Hebrew', 'עברית (Hebrew)'],
+  ['English', 'English'],
+  ['Arabic', 'العربية (Arabic)'],
+  ['Russian', 'Русский (Russian)'],
+  ['Spanish', 'Español (Spanish)'],
+  ['French', 'Français (French)'],
+  ['German', 'Deutsch (German)'],
+  ['Portuguese', 'Português (Portuguese)'],
+  ['Italian', 'Italiano (Italian)'],
+  ['Polish', 'Polski (Polish)'],
+];
 const POLL_MS = 2000;
 const PART_CLASS = { label: 'squire-label', stage: 'squire-stage', speech: 'squire-speech' };
 
@@ -134,6 +148,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
       packs,
+      languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
       local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${o.key === 'summary' ? 'Summary' : 'Fast'}` })),
     };
   }
@@ -170,6 +185,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       main?.querySelector('textarea[name="summary"]')?.addEventListener('input', (e) => {
         this.#summaryDraft = e.target.value;
       });
+      main?.querySelector('select[name="language"]')?.addEventListener('change', (e) => setSetting('assistantLanguage', e.target.value));
       // "Use local model" ticks save straight away; the next ask or summary follows them.
       main?.querySelectorAll('input[name^="local."]').forEach((box) => box.addEventListener('change', async () => {
         const prefs = { ...(getSetting('assistantLocal') ?? {}), [box.name.slice(6)]: box.checked };
@@ -281,7 +297,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, depth: this.#depth, context, local: getSetting('assistantLocal')?.fast !== false },
+        { world: world(), question, quick, target, depth: this.#depth, context, local: getSetting('assistantLocal')?.fast !== false, language: getSetting('assistantLanguage') || undefined },
         {
           signal: controller.signal,
           onResponse: (res) => {

@@ -92,6 +92,8 @@ export function registerSettings(MappingApp, SearchApp) {
   game.settings.register(MODULE_ID, 'assistantPacks', { scope: 'world', config: false, type: Array, default: [] });
   game.settings.register(MODULE_ID, 'assistantNotesId', { scope: 'world', config: false, type: String, default: '' });
   // "Use local model" ticks in the assistant window (only matter when the bot has a local model set up).
+  // Answer language picked in the assistant window; '' = follow the typed question / table talk.
+  game.settings.register(MODULE_ID, 'assistantLanguage', { scope: 'world', config: false, type: String, default: '' });
   game.settings.register(MODULE_ID, 'assistantLocal', { scope: 'world', config: false, type: Object, default: { summary: true, fast: true } });
 
   game.settings.registerMenu(MODULE_ID, 'setup', {

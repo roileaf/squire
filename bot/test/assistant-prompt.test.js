@@ -158,6 +158,14 @@ test('the whole answer, stage directions included, is in one language', () => {
   assert.match(QUICK.npc, /in the language of the answer/);
 });
 
+test('a chosen answer language beats the question and table talk', () => {
+  assert.equal(answerLanguage({ language: 'Hebrew', question: 'What does Bokken want?' }), 'Hebrew');
+  for (const compact of [false, true]) {
+    const p = buildPrompt({ quick: 'here', language: 'Hebrew', compact });
+    assert.match(p.volatile, /in Hebrew/);
+  }
+});
+
 test('answerLanguage follows the typed question, else the table talk', () => {
   assert.equal(answerLanguage({ question: 'איך בוקן צריך להתייחס לשרשרת?' }), 'Hebrew');
   assert.equal(answerLanguage({ question: 'What does Bokken want?' }), 'English');

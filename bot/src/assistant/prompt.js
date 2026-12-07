@@ -69,7 +69,9 @@ const spoken = (talk) => String(talk ?? '').split('\n').map((l) => l.replace(/^\
  * without letters) the table talk does. Models drift to English when the instructions and
  * journals are English, so the prompt states it explicitly.
  */
-export function answerLanguage({ question, transcript, now } = {}) {
+export function answerLanguage({ language, question, transcript, now } = {}) {
+  // The GM can pick the language in the Foundry window; it wins over any guess.
+  if (language) return language;
   return dominantLanguage(question) ?? dominantLanguage(`${spoken(transcript)}\n${spoken(now)}`);
 }
 
@@ -137,14 +139,14 @@ const COMPACT_QUESTION = {
   reminder: 'Answer the GM\'s question.',
 };
 
-function compactPrompt({ question, quick, target, sections, world, transcript, now }) {
+function compactPrompt({ question, quick, target, sections, world, transcript, now, language }) {
   const task = (quick && COMPACT_TASKS[quick]) || COMPACT_QUESTION;
   const who = String(target || '').trim() || DEFAULT_TARGET;
   const typed = String(question ?? '').trim();
   const request = quick && QUICK[quick]
     ? `${QUICK[quick].replace('{target}', who)}${typed ? `\n\nExtra detail from the GM: ${typed}` : ''}`
     : typed;
-  const lang = answerLanguage({ question: quick ? '' : question, transcript, now });
+  const lang = answerLanguage({ language, question: quick ? '' : question, transcript, now });
   const langLine = lang ? ` Write it all in ${lang}, including condition lines and stage directions.` : '';
 
   const stableParts = [];
@@ -167,10 +169,10 @@ function compactPrompt({ question, quick, target, sections, world, transcript, n
   };
 }
 
-export function buildPrompt({ question, quick, target, context, transcript, now, compact = false } = {}) {
+export function buildPrompt({ question, quick, target, context, transcript, now, language, compact = false } = {}) {
   const sections = Array.isArray(context?.sections) ? context.sections : [];
   const world = context?.world;
-  if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now });
+  if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now, language });
   const stableParts = [];
   if (world && (world.title || world.system)) {
     stableParts.push(`World: ${world.title ?? ''}${world.system ? ` (${world.system})` : ''}`.trim());
@@ -196,7 +198,7 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
     `## Right now in the scene (the last moments of table talk; your answer reacts to this)\n${now ? wrap(now) : '(no recent talk)'}`,
   );
   volatileParts.push(`## GM's request\n${request}`);
-  const lang = answerLanguage({ question, transcript, now });
+  const lang = answerLanguage({ language, question, transcript, now });
   if (lang) volatileParts.push(`Write your entire answer in ${lang}, including every condition line, label and stage direction.`);
 
   return { system: SYSTEM_PROMPT, stable: stableParts.join('\n\n'), story, volatile: volatileParts.join('\n\n') };

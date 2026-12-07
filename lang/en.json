@@ -118,8 +118,12 @@
       "ApproveSummary": "Save summary and stop listening",
       "Sources": "Story compendiums",
       "SavePacks": "Save compendiums",
+      "Options": "Options",
+      "Language": {
+        "Label": "Answer language",
+        "Auto": "Auto (from the question and table talk)"
+      },
       "Local": {
-        "Title": "Local model",
         "Summary": "Summaries on the local model",
         "Fast": "Quick answers on the local model",
         "NotSetUp": "The bot has no local model for this (see ASSISTANT_SUMMARY_LLM / ASSISTANT_FAST_LLM in its .env).",

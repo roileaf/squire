@@ -51,7 +51,13 @@
   {{/if}}
 
   <details class="squire-assistant-sources squire-assistant-local">
-    <summary><i class="fa-solid fa-microchip"></i> {{localize "SQUIRE.Assistant.Local.Title"}}</summary>
+    <summary><i class="fa-solid fa-sliders"></i> {{localize "SQUIRE.Assistant.Options"}}</summary>
+    <label class="squire-local squire-lang">
+      <span>{{localize "SQUIRE.Assistant.Language.Label"}}</span>
+      <select name="language">
+        {{#each languages}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+      </select>
+    </label>
     {{#each local}}
     <label class="squire-local{{#unless available}} disabled{{/unless}}" data-tooltip="{{#if available}}{{model}}{{else}}{{localize "SQUIRE.Assistant.Local.NotSetUp"}}{{/if}}">
       <input type="checkbox" name="local.{{key}}" {{#if checked}}checked{{/if}} {{#unless available}}disabled{{/unless}}>

@@ -7,6 +7,9 @@ const MAX_SHORT = 200;
 const MAX_NAME = 60;
 const MAX_VOCAB = 200;
 
+// A language name goes straight into the prompt, so only a short plain name passes ("Hebrew", "Brazilian Portuguese").
+const LANGUAGE = /^[A-Za-z][A-Za-z -]{1,29}$/;
+
 const text = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max ? v : null);
 
 function fail(reply, err, req) {
@@ -68,7 +71,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   }));
 
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
-    const { world, question, quick, target, depth, context, local } = req.body ?? {};
+    const { world, question, quick, target, depth, context, local, language } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
       return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
@@ -89,6 +92,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         depth: depth === 'deep' ? 'deep' : 'fast',
         context: context && typeof context === 'object' ? context : {},
         local: local !== false,
+        language: typeof language === 'string' && LANGUAGE.test(language) ? language : undefined,
         signal: controller.signal,
         onPrompt: (tokens) => {
           promptTokens = tokens;
