@@ -38,6 +38,17 @@ export function quickRequest({ quick, typed = '', token } = {}) {
 }
 
 /** A key for what the status bar shows; re-render only when it changes. */
+/**
+ * The "use local model" checkboxes: one per job (summaries, quick answers), with the model the bot
+ * has for it. A job without a local model on the bot is shown greyed out.
+ */
+export function localOptions(status, prefs = {}) {
+  return ['summary', 'fast'].map((key) => {
+    const model = status?.local?.[key] ?? null;
+    return { key, model, available: !!model, checked: prefs[key] !== false };
+  });
+}
+
 export function statusKey({ status, error, channels, channel } = {}) {
   return JSON.stringify([
     error ?? null,

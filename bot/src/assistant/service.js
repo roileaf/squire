@@ -259,6 +259,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       optedOut: optOut.list().length,
       stt: transcriber.status(),
       llm: { provider: llm.provider },
+      // Separate (usually local) models the GM can switch off per world in the Foundry window.
+      local: { summary: summarizer?.model ?? null, fast: fastLlm?.model ?? null },
       lines: mine ? transcript.lines(world).slice(-STATUS_LINES).map((l) => transcript.format([l])) : [],
     };
   }
@@ -268,7 +270,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     transcript.clear(world);
   }
 
-  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt }) {
+  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true }) {
     const deep = depth === 'deep';
     const sinceMs = now() - (deep ? DEEP_WINDOW_MS : FAST_WINDOW_MS);
     const lines = transcript.lines(world, { sinceMs });
@@ -283,7 +285,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     // NPC roleplay is read aloud, so its prose quality matters more than speed: always the deep model.
     const useDeep = deep || quick === 'npc';
     // An optional Fast-tier provider (e.g. a local model) takes quick buttons and Fast questions.
-    const route = !useDeep && fastLlm ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
+    const route = !useDeep && fastLlm && local ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
     const prompt = buildPrompt({
       question,
       quick,
@@ -298,7 +300,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     yield* route.llm.ask({ ...prompt, model: route.model, signal });
   }
 
-  async function summary(world) {
+  async function summary(world, { local = true } = {}) {
     const lines = transcript.lines(world);
     if (!lines.length) throw new AssistantError('Nothing was transcribed yet.', 400);
     const holder = session?.world === world ? session : null;
@@ -306,7 +308,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     let done = false;
     try {
       // A separate summary model (e.g. local) can take long transcripts in parts, then merge the notes.
-      const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = summarizer ?? {};
+      const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = (local && summarizer) || {};
       const run = async (prompt, maxTokens) => {
         let text = '';
         for await (const chunk of sLlm.ask({ ...prompt, model, maxTokens })) text += chunk;

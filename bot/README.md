@@ -74,7 +74,7 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 | `ASSISTANT_STT_LANGUAGE` | e.g. `he`, `en`; empty detects |
 | `ASSISTANT_LLM` | `claude-code` (default), `anthropic`, or `openai` (any OpenAI-compatible server such as Ollama) |
 | `ASSISTANT_LLM_URL`, `ASSISTANT_LLM_KEY` | For `openai`: server URL, default `http://127.0.0.1:11434/v1` (Ollama); key optional |
-| `ASSISTANT_FAST_LLM`, `ASSISTANT_FAST_MODEL`, `ASSISTANT_FAST_URL` | Optional: quick buttons and Fast questions on another provider, e.g. `openai` + `squire-gemma`; the NPC button and Deep stay on `ASSISTANT_LLM` |
+| `ASSISTANT_FAST_LLM`, `ASSISTANT_FAST_MODEL`, `ASSISTANT_FAST_URL` | Optional: quick buttons and Fast questions on another provider, e.g. `openai` + `squire-gemma`; the NPC button and Deep stay on `ASSISTANT_LLM`. The GM can switch this and the summary model off per world in the assistant window |
 | `ASSISTANT_LLM_TEMPERATURE`, `ASSISTANT_LLM_THINK` | Local models: temperature (default `0.2`); `on` lets reasoning models think first (slow) |
 | `ASSISTANT_SUMMARY_LLM`, `ASSISTANT_SUMMARY_MODEL` | Optional: write session summaries with another provider, e.g. `openai` + `squire-gemma`, so they cost no Claude tokens |
 | `ASSISTANT_SUMMARY_URL`, `ASSISTANT_SUMMARY_CHUNK_CHARS` | Summary server URL (default Ollama); long sessions are summarised in parts this many characters long (local default 12000), then merged |

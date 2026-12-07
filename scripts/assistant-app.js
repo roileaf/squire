@@ -1,7 +1,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext } from './assistant-gather.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -93,6 +93,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #channel = '';
   #timer = null;
   #statusKey = null;
+  #localKey = JSON.stringify(null);
 
   #question = '';
   #answer = '';
@@ -133,6 +134,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
       packs,
+      local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${o.key === 'summary' ? 'Summary' : 'Fast'}` })),
     };
   }
 
@@ -168,6 +170,11 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       main?.querySelector('textarea[name="summary"]')?.addEventListener('input', (e) => {
         this.#summaryDraft = e.target.value;
       });
+      // "Use local model" ticks save straight away; the next ask or summary follows them.
+      main?.querySelectorAll('input[name^="local."]').forEach((box) => box.addEventListener('change', async () => {
+        const prefs = { ...(getSetting('assistantLocal') ?? {}), [box.name.slice(6)]: box.checked };
+        await setSetting('assistantLocal', prefs);
+      }));
       this.#lockForStream(this.#streaming);
       this.#showThinking(this.#streaming && !this.#answer);
       const answerEl = this.#answerEl();
@@ -200,6 +207,13 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#statusError = err?.status === 404 ? t('Off') : err?.message ?? String(err);
     }
     if (!this.rendered) return;
+    // Which local models the bot has rarely changes (bot restart); then redraw the main part's ticks,
+    // but not while the GM is typing there (try again on the next poll).
+    const localKey = JSON.stringify(this.#status?.local ?? null);
+    if (localKey !== this.#localKey && !this.parts.main?.contains(document.activeElement)) {
+      this.#localKey = localKey;
+      this.render({ parts: ['main'] });
+    }
     const picker = this.parts.status?.querySelector('select[name="channel"]');
     if (picker && picker === document.activeElement) return;
     const key = statusKey({ status: this.#status, error: this.#statusError, channels: this.#channels, channel: this.#channel });
@@ -267,7 +281,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, depth: this.#depth, context },
+        { world: world(), question, quick, target, depth: this.#depth, context, local: getSetting('assistantLocal')?.fast !== false },
         {
           signal: controller.signal,
           onResponse: (res) => {
@@ -391,7 +405,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.render({ parts: ['main'] });
     try {
       await this.#withBusy(async () => {
-        const { summary } = await botRequest('POST', '/api/assistant/summary', { world: world() });
+        const { summary } = await botRequest('POST', '/api/assistant/summary', { world: world(), local: getSetting('assistantLocal')?.summary !== false });
         this.#summaryDraft = String(summary ?? '');
       });
     } finally {

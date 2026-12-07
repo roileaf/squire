@@ -63,11 +63,12 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   app.post('/api/assistant/summary', { preHandler: requireAuth }, guard(async (req, reply) => {
     const world = req.body?.world;
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
-    return { summary: await assistant.summary(world) };
+    // The GM can switch the local summary model off per world; anything but false keeps it on.
+    return { summary: await assistant.summary(world, { local: req.body?.local !== false }) };
   }));
 
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
-    const { world, question, quick, target, depth, context } = req.body ?? {};
+    const { world, question, quick, target, depth, context, local } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
       return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
@@ -87,6 +88,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         target: typeof target === 'string' ? target.slice(0, MAX_SHORT) : undefined,
         depth: depth === 'deep' ? 'deep' : 'fast',
         context: context && typeof context === 'object' ? context : {},
+        local: local !== false,
         signal: controller.signal,
         onPrompt: (tokens) => {
           promptTokens = tokens;

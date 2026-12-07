@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary } from './assistant-ui.js';
+import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions } from './assistant-ui.js';
+
+test('localOptions shows each local model, greyed out when the bot has none', () => {
+  const opts = localOptions({ local: { summary: 'squire-moe', fast: null } }, { summary: false, fast: true });
+  assert.deepEqual(opts, [
+    { key: 'summary', model: 'squire-moe', available: true, checked: false },
+    { key: 'fast', model: null, available: false, checked: true },
+  ]);
+  // No status yet (or an older bot): both unavailable, ticks kept as saved.
+  assert.deepEqual(localOptions(null, { summary: true, fast: true }).map((o) => o.available), [false, false]);
+});
 
 test('quickQuery searches for the NPC, actor, scene and template words, not the key', () => {
   const q = quickQuery({ quick: 'npc', target: 'Old Bokken', actorName: 'Bokken', sceneName: 'Oleg\'s Trading Post' });

@@ -11,6 +11,7 @@ Update the bot.
 - Assistant: summaries open with "What happened", the story of the session in order, and leave out table chatter.
 - Assistant: branch headings in NPC answers ("If they press:") come out in the answer's language, not English.
 - Assistant: summaries keep numbers, names and places as said, don't list the players' characters as NPCs, and drop Hebrew vowel marks.
+- Assistant: a **Local model** section in the assistant window turns the local summary and quick-answer models off or on per world, with no `.env` edit or restart. Unticked jobs go to Claude.
 - Searchable compendiums window: scrolls again, shows compendiums in a compact grid with a filter box and All/None per group, and keeps your unsaved ticks while an upload runs.
 - Assistant: if a summary fails (for example, the model server restarts), the transcript is kept so you can press Summary again.
 

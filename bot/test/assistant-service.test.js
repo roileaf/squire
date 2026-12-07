@@ -654,6 +654,34 @@ test('with a Fast-tier model, quick buttons and Fast questions go local; NPC and
   assert.doesNotMatch(prompts[0].volatile, /^## Task/);
 });
 
+test('local: false sends quick buttons and Fast questions to the main model instead', async () => {
+  const local = [];
+  const fastLlm = { llm: { provider: 'openai', async *ask(args) { local.push(args); yield 'local'; } }, model: 'squire-gemma' };
+  const { assistant, prompts } = setup({ fastLlm });
+  await collect(assistant.ask({ world: 'w1', quick: 'here', local: false }));
+  assert.equal(local.length, 0);
+  assert.equal(prompts.length, 1);
+  assert.doesNotMatch(prompts[0].volatile, /^## Task/);
+});
+
+test('local: false summarises on the main deep model in one call', async () => {
+  const asked = [];
+  const summarizer = { llm: { provider: 'openai', async *ask(args) { asked.push(args); yield 'local'; } }, model: 'm', chunkChars: 10 };
+  const { assistant, transcript, prompts } = setup({ summarizer });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a long enough line', at: Date.now() });
+  await assistant.summary('w1', { local: false });
+  assert.equal(asked.length, 0);
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].model, 'sonnet');
+});
+
+test('status names the local models that are set up', () => {
+  const llm = { provider: 'openai', async *ask() {} };
+  const { assistant } = setup({ summarizer: { llm, model: 'squire-moe' }, fastLlm: { llm, model: 'squire-gemma' } });
+  assert.deepEqual(assistant.status('w1').local, { summary: 'squire-moe', fast: 'squire-gemma' });
+  assert.deepEqual(setup().assistant.status('w1').local, { summary: null, fast: null });
+});
+
 test('summary output loses Hebrew vowel marks but keeps maqaf and letters', async () => {
   const md = { provider: 'openai', async *ask() { yield 'דֵּיוּחַ קְצָר על בית־הספר'; } };
   const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });

@@ -118,6 +118,13 @@
       "ApproveSummary": "Save summary and stop listening",
       "Sources": "Story compendiums",
       "SavePacks": "Save compendiums",
+      "Local": {
+        "Title": "Local model",
+        "Summary": "Summaries on the local model",
+        "Fast": "Quick answers on the local model",
+        "NotSetUp": "The bot has no local model for this (see ASSISTANT_SUMMARY_LLM / ASSISTANT_FAST_LLM in its .env).",
+        "Hint": "Untick to use Claude instead, e.g. when the GPU is busy. The NPC button and Deep always use Claude."
+      },
       "SttDown": "The transcriber isn't working, so the assistant can't hear the table. Check that the speech-to-text service is running.",
       "NoToken": "Select the NPC's token first.",
       "Off": "The bot's live assistant is off. Set ASSISTANT=on in the bot's .env and restart it.",

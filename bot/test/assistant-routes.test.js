@@ -54,6 +54,21 @@ test('channels, status, stop and summary', async () => {
   assert.deepEqual(sum.json(), { summary: 'recap' });
 });
 
+test('ask and summary pass local: false only when the module sends it', async () => {
+  const seen = [];
+  const app = await server(fake({
+    ask: async function* (a) { seen.push(['ask', a.local]); yield 'x'; },
+    summary: async (world, opts) => (seen.push(['summary', opts?.local]), 'recap'),
+  }));
+  const post = (url, payload) => app.inject({ method: 'POST', url, headers: auth, payload });
+  await post('/api/assistant/ask', { world: 'A', question: 'q', local: false });
+  await post('/api/assistant/ask', { world: 'A', question: 'q' });
+  await post('/api/assistant/ask', { world: 'A', question: 'q', local: 'no' });
+  await post('/api/assistant/summary', { world: 'A', local: false });
+  await post('/api/assistant/summary', { world: 'A' });
+  assert.deepEqual(seen, [['ask', false], ['ask', true], ['ask', true], ['summary', false], ['summary', true]]);
+});
+
 test('listen passes the channel id and returns the result', async () => {
   let seen;
   const app = await server(fake({ listen: async (a) => ((seen = a), { ok: true, channel: { id: a.channelId, name: 'T' } }) }));
