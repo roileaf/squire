@@ -584,6 +584,14 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-answer li::marker { color: var(--sq-accent); }
 .squire-assistant .squire-answer > :last-child { margin-bottom: 0; }
 .squire-assistant .squire-label { font-weight: 700; }
+/* names in the answer that link to an actor or journal (Foundry content links) */
+.squire-assistant .squire-answer a.squire-link {
+  padding: 0 0.25em;
+  font-size: inherit;
+  white-space: normal;
+  cursor: pointer;
+}
+.squire-assistant .squire-answer a.squire-link i { margin-inline-end: 0.25em; }
 /* branch headings in an NPC passage: "If they press" */
 .squire-assistant .squire-answer h4.squire-branch {
   margin: 0.8rem 0 0.25rem;

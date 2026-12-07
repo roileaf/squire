@@ -1,4 +1,5 @@
 // Assistant window helpers: plain data in, strings out (no Foundry globals).
+import { splitLinks, plainAnswer, trimOpenLink } from './assistant-links.js';
 
 /** Search words for each quick button (the bot holds the full prompt templates). */
 export const QUICK_HINTS = {
@@ -138,23 +139,28 @@ function lineParts(line) {
 export function answerBlocks(text) {
   const blocks = [];
   let list = null;
-  for (const raw of String(text ?? '').split(/\r?\n/)) {
+  for (const raw of trimOpenLink(text).split(/\r?\n/)) {
     if (!raw.trim()) { list = null; continue; }
     if (LIST_RE.test(raw)) {
       if (!list) { list = { type: 'list', items: [] }; blocks.push(list); }
-      list.items.push(lineParts(raw.replace(LIST_RE, '')));
+      list.items.push(linkParts(lineParts(raw.replace(LIST_RE, ''))));
       continue;
     }
     list = null;
-    const line = raw.trim().replace(/\*\*/g, '');
+    const line = plainAnswer(raw).trim().replace(/\*\*/g, '');
     // A short line ending with a colon is a branch heading ("If they press:"), unless it is speech.
     if (line.length <= HEADING_MAX && /[:：]$/.test(line) && CONDITION_RE.test(line) && !/["“״]/.test(line)) {
       blocks.push({ type: 'h', text: line.replace(/\s*[:：]$/, '') });
       continue;
     }
-    blocks.push({ type: 'p', parts: lineParts(raw) });
+    blocks.push({ type: 'p', parts: linkParts(lineParts(raw)) });
   }
   return blocks;
+}
+
+/** Splits each part at its [[link]] markers; link pieces keep the part's kind and gain a ref. */
+function linkParts(parts) {
+  return parts.flatMap((p) => splitLinks(p.text).filter((s) => s.text).map((s) => (s.ref ? { kind: p.kind, text: s.text, ref: s.ref } : { kind: p.kind, text: s.text })));
 }
 
 const kTokens = (n) => {

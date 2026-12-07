@@ -2,6 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './assistant-ui.js';
 
+test('answerBlocks carries link markers as parts with a ref, inside speech too', () => {
+  const [p] = answerBlocks('פגשו את [[גריגורי|Grigori]] שאמר "שלום [[אולג|Oleg]]" ליד');
+  assert.deepEqual(p.parts.filter((x) => x.ref).map((x) => [x.kind, x.text, x.ref]), [
+    ['text', 'גריגורי', 'Grigori'],
+    ['speech', 'אולג', 'Oleg'],
+  ]);
+  assert.ok(!p.parts.some((x) => x.text.includes('[[')));
+});
+
+test('answerBlocks hides markers in headings and a marker still streaming in', () => {
+  assert.deepEqual(answerBlocks('If they ask about [[Oleg]]:'), [{ type: 'h', text: 'If they ask about Oleg' }]);
+  const [p] = answerBlocks('Then [[גריג');
+  assert.equal(p.parts.map((x) => x.text).join('').trim(), 'Then');
+});
+
 test('sourceTitles lists every source, past the six the line shows', () => {
   const sections = Array.from({ length: 9 }, (_, i) => ({ title: `S${i}`, text: 'x' }));
   assert.deepEqual(sourceTitles(sections), ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8']);

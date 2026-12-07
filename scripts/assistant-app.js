@@ -1,6 +1,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
-import { appendToNotes, gatherContext, pinOf } from './assistant-gather.js';
+import { appendToNotes, gatherContext, linkTargets, pinOf } from './assistant-gather.js';
+import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -23,15 +24,36 @@ const ANSWER_LANGUAGES = [
 const POLL_MS = 2000;
 const PART_CLASS = { label: 'squire-label', stage: 'squire-stage', speech: 'squire-speech' };
 
-/** Renders answer text as paragraphs and lists, each line with its own direction. Model text only ever goes in via textContent. */
-function paintAnswer(el, text) {
+const LINK_ICON = { actor: 'fa-user', journal: 'fa-book-open', page: 'fa-file-lines' };
+
+/** A Foundry content link (Foundry's own click and drag handlers open it); text via textContent. */
+function contentLink(doc, text) {
+  const a = document.createElement('a');
+  a.className = 'content-link squire-link';
+  a.draggable = true;
+  a.dataset.link = '';
+  a.dataset.uuid = doc.uuid;
+  a.dataset.tooltip = doc.name;
+  const icon = document.createElement('i');
+  icon.className = `fa-solid ${LINK_ICON[doc.kind] ?? 'fa-link'}`;
+  a.append(icon, document.createTextNode(text));
+  return a;
+}
+
+/**
+ * Renders answer text as paragraphs and lists, each line with its own direction. Model text only
+ * ever goes in via textContent. Marked names that `links` resolves become content links.
+ */
+function paintAnswer(el, text, links = null) {
   const line = (tag, parts) => {
     const node = document.createElement(tag);
     node.dir = 'auto';
     for (const p of parts) {
       const span = document.createElement('span');
       if (PART_CLASS[p.kind]) span.className = PART_CLASS[p.kind];
-      span.textContent = p.text;
+      const doc = p.ref && links ? resolveLink(links, p.ref) : null;
+      if (doc) span.append(contentLink(doc, p.text));
+      else span.textContent = p.text;
       node.append(span);
     }
     if (parts.some((p) => p.kind === 'speech')) node.classList.add('squire-say');
@@ -123,6 +145,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #answer = '';
   /** { model, local } of the last answer, from the bot's response headers. */
   #answeredBy = null;
+  /** Name lookup for the links in answers (linkIndex), rebuilt with each ask. */
+  #links = null;
   #streaming = false;
   #controller = null;
   #depth = 'fast';
@@ -226,7 +250,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#lockForStream(this.#streaming);
       this.#showThinking(this.#streaming && !this.#answer);
       const answerEl = this.#answerEl();
-      if (answerEl) paintAnswer(answerEl, this.#answer);
+      if (answerEl) paintAnswer(answerEl, this.#answer, this.#links);
     }
   }
 
@@ -337,7 +361,11 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     let sent = 0;
     try {
       const query = quickQuery({ question, quick, target, actorName, sceneName: canvas?.scene?.name });
-      const context = await gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [] });
+      const [context, targets] = await Promise.all([
+        gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [] }),
+        linkTargets(getSetting('assistantPinned') ?? []).catch(() => []),
+      ]);
+      this.#links = linkIndex(targets);
       this.#sources = sourcesLine(context?.sections);
       this.#sourceList = sourceTitles(context?.sections);
       this.#paintSources();
@@ -357,7 +385,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
             this.#answer += text;
             if (this.#answer) this.#showThinking(false);
             const el = this.#answerEl();
-            if (el) paintAnswer(el, this.#answer);
+            if (el) paintAnswer(el, this.#answer, this.#links);
           },
         },
       );
@@ -384,7 +412,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const text = sel.toString().trim();
       if (text) return text;
     }
-    return this.#answer.trim();
+    return plainAnswer(this.#answer).trim();
   }
 
   async #withBusy(fn) {

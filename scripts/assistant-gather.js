@@ -246,6 +246,37 @@ async function packPagesFor(collection) {
   return pages;
 }
 
+/**
+ * Documents an answer can link to, for linkIndex: world actors, journals and their pages the GM
+ * can see, then the story compendiums' journals and pages (a world copy of a name wins).
+ */
+export async function linkTargets(pins = []) {
+  const docs = [];
+  // Pinned journals (and their pages) win a name shared with another document.
+  const pinned = new Set(pins.map((p) => p.uuid));
+  const add = (doc, kind, rank) => {
+    const isPinned = pinned.has(doc.uuid) || pinned.has(doc.parent?.uuid);
+    docs.push({ name: doc.name, uuid: doc.uuid, kind, rank: isPinned ? -1 : rank });
+  };
+  for (const actor of game.actors ?? []) if (actor.testUserPermission(game.user, 'OBSERVER')) add(actor, 'actor', 0);
+  for (const entry of game.journal ?? []) {
+    if (isNotes(entry) || !entry.testUserPermission(game.user, 'OBSERVER')) continue;
+    add(entry, 'journal', 1);
+    for (const page of entry.pages) add(page, 'page', 2);
+  }
+  for (const collection of getSetting('assistantPacks') ?? []) {
+    try {
+      for (const page of await packPagesFor(collection)) {
+        add(page, 'page', 4);
+        if (page.parent) add(page.parent, 'journal', 3);
+      }
+    } catch (err) {
+      console.warn(`${MODULE_ID} | assistant: could not index ${collection} for links: ${err?.message ?? err}`);
+    }
+  }
+  return docs;
+}
+
 async function passagesPart() {
   const out = [];
   for (const entry of game.journal) {

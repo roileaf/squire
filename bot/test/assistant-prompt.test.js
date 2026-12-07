@@ -279,6 +279,14 @@ test('summary prompts name the speakers as people at the table, not NPCs', () =>
   }
 });
 
+test('both prompts ask for [[shown|Source name]] link markers on names from the journals', () => {
+  for (const compact of [false, true]) {
+    const p = buildPrompt({ question: 'who is here?', context: { sections: [] }, compact });
+    assert.match(p.system, /\[\[[^\]]*\|[^\]]*\]\]/);
+    assert.match(p.system, /exactly as (it is )?written/i);
+  }
+});
+
 test('pinned items are reference, not a role to play, in both prompts', () => {
   const context = { sections: [{ title: 'Pinned by the GM', text: 'Player character: Flint Glade\nA ranger.' }] };
   for (const compact of [false, true]) {
