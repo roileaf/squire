@@ -11,7 +11,7 @@ const VC = '333333333333333333';
 
 const VoiceConnectionStatus = { Ready: 'ready', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' };
 
-function setup({ entersState, members, summarizer } = {}) {
+function setup({ entersState, members, summarizer, provider = 'fake' } = {}) {
   const nameGate = { wait: null };
   const sent = [];
   const presence = [];
@@ -59,7 +59,7 @@ function setup({ entersState, members, summarizer } = {}) {
   const prompts = [];
   const gate = { wait: null };
   const llm = {
-    provider: 'fake',
+    provider,
     async *ask(args) {
       prompts.push(args);
       if (gate.wait) await gate.wait;
@@ -618,4 +618,13 @@ test('part notes too long for one merge are merged in rounds first', async () =>
   for (const m of merges.slice(0, -1)) assert.doesNotMatch(m.volatile, /DRAFT/);
   // every merge input stays near the chunk size (notes are 124 chars, so at most two fit with room)
   for (const m of merges) assert.ok((m.volatile.match(/Notes on part/g) || []).length <= 3);
+});
+
+test('a local (openai) provider gets the compact prompt', async () => {
+  const { assistant, prompts } = setup({ provider: 'openai' });
+  await collect(assistant.ask({ world: 'w1', quick: 'here' }));
+  assert.match(prompts[0].volatile, /^## Task/);
+  const { assistant: cloud, prompts: cloudPrompts } = setup();
+  await collect(cloud.ask({ world: 'w1', quick: 'here' }));
+  assert.doesNotMatch(cloudPrompts[0].volatile, /^## Task/);
 });

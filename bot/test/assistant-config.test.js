@@ -101,3 +101,15 @@ test('assistant config: summary can use its own local model, chunked', () => {
   assert.equal(d.summary.chunkChars, 5000);
   assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_SUMMARY_LLM: 'gpt' }), /ASSISTANT_SUMMARY_LLM/);
 });
+
+test('assistant config: local models default to a low temperature', () => {
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai' }).llm.temperature, 0.2);
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai', ASSISTANT_LLM_TEMPERATURE: '0.6' }).llm.temperature, 0.6);
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_SUMMARY_LLM: 'openai' }).summary.llm.temperature, 0.2);
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on' }).llm.temperature, undefined);
+});
+
+test('assistant config: ASSISTANT_LLM_THINK=on lets local models think', () => {
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai' }).llm.think, false);
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai', ASSISTANT_LLM_THINK: 'on' }).llm.think, true);
+});

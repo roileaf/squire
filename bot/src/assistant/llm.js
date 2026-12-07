@@ -209,7 +209,30 @@ async function* askAnthropic({ apiKey, fetch }, { system, stable, story, volatil
 }
 
 // Any OpenAI-compatible chat server (Ollama, LM Studio, llama.cpp), streaming.
-async function* askOpenAi({ url, apiKey, fetch }, { system, stable, story, volatile, model, maxTokens = ASK_MAX_TOKENS, signal }) {
+/** Drops a leading <think>…</think> block (reasoning models) from a text stream. */
+async function* withoutThinking(chunks) {
+  let head = '';
+  let decided = false;
+  for await (const chunk of chunks) {
+    if (decided) { yield chunk; continue; }
+    head += chunk;
+    const trimmed = head.trimStart();
+    if (!trimmed.startsWith('<think>')) {
+      if ('<think>'.startsWith(trimmed)) continue; // could still become <think>
+      decided = true;
+      yield head;
+      continue;
+    }
+    const end = head.indexOf('</think>');
+    if (end < 0) continue;
+    decided = true;
+    const rest = head.slice(end + '</think>'.length).replace(/^\s+/, '');
+    if (rest) yield rest;
+  }
+  if (!decided && head && !head.trimStart().startsWith('<think>')) yield head;
+}
+
+async function* askOpenAi({ url, apiKey, fetch, temperature, think }, { system, stable, story, volatile, model, maxTokens = ASK_MAX_TOKENS, signal }) {
   const headers = { 'content-type': 'application/json' };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
   let res;
@@ -221,6 +244,9 @@ async function* askOpenAi({ url, apiKey, fetch }, { system, stable, story, volat
         model,
         max_tokens: maxTokens,
         stream: true,
+        ...(temperature != null ? { temperature } : {}),
+        // Reasoning models (Qwen 3.x) think for many seconds first; too slow at the table.
+        ...(think ? {} : { reasoning_effort: 'none' }),
         messages: [
           { role: 'system', content: [system, stable, story].filter(Boolean).join('\n\n') },
           { role: 'user', content: volatile },
@@ -289,8 +315,8 @@ async function openAiHealth({ url, apiKey, fetch }) {
 export function createLlm(llmConfig = {}, { spawn = nodeSpawn, fetch = globalThis.fetch } = {}) {
   const { provider, apiKey, url, claudePath = 'claude', claudeArgs = [] } = llmConfig;
   if (provider === 'openai') {
-    const server = { url, apiKey, fetch };
-    return { provider, ask: (req) => askOpenAi(server, req), health: () => openAiHealth(server) };
+    const server = { url, apiKey, fetch, temperature: llmConfig.temperature, think: llmConfig.think };
+    return { provider, ask: (req) => withoutThinking(askOpenAi(server, req)), health: () => openAiHealth(server) };
   }
   if (provider === 'anthropic') {
     return {

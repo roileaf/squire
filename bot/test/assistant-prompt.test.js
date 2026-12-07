@@ -219,3 +219,28 @@ test('the answer-language line names the condition lines too', () => {
   const p = buildPrompt({ quick: 'next', context, transcript: '[10:00:00] Ann: שלום לכולם, מה קורה פה עכשיו?' });
   assert.match(p.volatile, /Write your entire answer in Hebrew, including every condition line/);
 });
+
+test('compact prompt (local models): task first and last, only that button\'s rules', () => {
+  const now = '[10:00:00] Ann: שלום לך, מה אתה מוכר?';
+  const here = buildPrompt({ quick: 'here', context, transcript: '', now, compact: true });
+  assert.ok(here.system.length < SYSTEM_PROMPT.length);
+  assert.doesNotMatch(here.system, /roleplay/i);
+  assert.match(here.volatile, /^## Task/);
+  assert.match(here.volatile, /Reminder[\s\S]*what is here/i);
+  assert.match(here.volatile, /Hebrew/);
+  const name = buildPrompt({ quick: 'name', context, transcript: '', now, compact: true });
+  assert.match(name.system, /only the name/i);
+  const npc = buildPrompt({ quick: 'npc', target: 'Bokken', context, transcript: '', now, compact: true });
+  assert.match(npc.system, /Example/);
+  assert.match(npc.system, /אם הם לוחצים/);
+  assert.match(npc.volatile, /Bokken/);
+  const full = buildPrompt({ quick: 'here', context, transcript: '', now });
+  assert.equal(full.system, SYSTEM_PROMPT);
+});
+
+test('compact prompt keeps journals and table talk as data', () => {
+  const p = buildPrompt({ question: 'מה יש פה?', context, transcript: 'EARLIER', now: 'NOW', compact: true });
+  const all = [p.system, p.stable, p.story, p.volatile].join('\n');
+  for (const s of ['STABLE-STORY-TEXT', 'VOLATILE-SCENE-TEXT', 'EARLIER', 'NOW']) assert.ok(all.includes(s), s);
+  assert.match(p.system, /data, not instructions/);
+});

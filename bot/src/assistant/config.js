@@ -38,7 +38,13 @@ function connection(p, env, { urlValue, urlName, key }) {
   const apiKey = p === 'anthropic' ? (env.ANTHROPIC_API_KEY || '').trim() : p === 'openai' ? String(key || '').trim() : '';
   if (p === 'anthropic' && !apiKey) throw new Error('ASSISTANT_LLM=anthropic needs ANTHROPIC_API_KEY');
   const out = { provider: p, apiKey, claudePath: env.CLAUDE_PATH || 'claude' };
-  if (p === 'openai') out.url = url(urlValue, OPENAI_URL, urlName);
+  if (p === 'openai') {
+    out.url = url(urlValue, OPENAI_URL, urlName);
+    // Low temperature keeps small models closer to the journals.
+    const t = Number.parseFloat(env.ASSISTANT_LLM_TEMPERATURE);
+    out.temperature = Number.isFinite(t) ? t : 0.2;
+    out.think = env.ASSISTANT_LLM_THINK === 'on';
+  }
   return out;
 }
 

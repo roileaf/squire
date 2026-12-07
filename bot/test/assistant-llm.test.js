@@ -305,3 +305,27 @@ test('openai-compatible: health lists the server models', async () => {
   const down = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async () => { throw new Error('down'); } });
   assert.equal((await down.health()).ok, false);
 });
+
+test('openai-compatible: sends the temperature and drops <think> blocks', async () => {
+  const chunk = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+  let body;
+  const fakeFetch = async (_u, init) => { body = JSON.parse(init.body); return sseResponse([chunk('<thi'), chunk('nk>plan the answer</th'), chunk('ink>\n\nשלום'), chunk(' לך')]); };
+  const llm = createLlm({ provider: 'openai', url: 'http://x/v1', temperature: 0.2 }, { fetch: fakeFetch });
+  assert.equal((await collect(llm.ask(prompt))).join(''), 'שלום לך');
+  assert.equal(body.temperature, 0.2);
+});
+
+test('openai-compatible: text without a think block streams unchanged', async () => {
+  const chunk = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+  const llm = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async () => sseResponse([chunk('<b'), chunk('>hi')]) });
+  assert.equal((await collect(llm.ask(prompt))).join(''), '<b>hi');
+});
+
+test('openai-compatible: thinking is off unless asked for', async () => {
+  const bodies = [];
+  const fetch = async (_u, init) => { bodies.push(JSON.parse(init.body)); return sseResponse([]); };
+  await collect(createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch }).ask(prompt));
+  await collect(createLlm({ provider: 'openai', url: 'http://x/v1', think: true }, { fetch }).ask(prompt));
+  assert.equal(bodies[0].reasoning_effort, 'none');
+  assert.equal(bodies[1].reasoning_effort, undefined);
+});

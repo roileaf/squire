@@ -285,6 +285,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       context,
       transcript: earlier.length ? transcript.format(earlier) : '',
       now: recent.length ? transcript.format(recent) : '',
+      // Small local models follow a short, task-first prompt far better than the full rule set.
+      compact: llm.provider === 'openai',
     });
     onPrompt?.(estimateTokens(prompt));
     // NPC roleplay is read aloud, so its prose quality matters more than speed: always the deep model.
