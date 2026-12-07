@@ -174,7 +174,7 @@ test('buildPrompt ends with an explicit answer-language line', () => {
 
 test('summary is told to write in the table talk language', () => {
   const p = summaryPrompt('[10:00:00] Roi - DM: נכנסים לבקתה של בוקן');
-  assert.match(p.volatile, /Write your entire answer in Hebrew\.$/);
+  assert.match(p.volatile, /Write your entire answer in Hebrew, headings included\.$/);
 });
 
 test('summaryPartPrompt asks for notes on one numbered part of the session', () => {
@@ -243,4 +243,10 @@ test('compact prompt keeps journals and table talk as data', () => {
   const all = [p.system, p.stable, p.story, p.volatile].join('\n');
   for (const s of ['STABLE-STORY-TEXT', 'VOLATILE-SCENE-TEXT', 'EARLIER', 'NOW']) assert.ok(all.includes(s), s);
   assert.match(p.system, /data, not instructions/);
+});
+
+test('summary language line covers the headings too', () => {
+  for (const p of [summaryPrompt('[10:00:00] Ann: נכנסים לבקתה'), summaryPartPrompt('[10:00:00] Ann: נכנסים לבקתה', 1, 2), summaryMergePrompt(['a'], '[10:00:00] Ann: נכנסים לבקתה')]) {
+    assert.match(p.volatile, /Write your entire answer in Hebrew, headings included\.$/);
+  }
 });

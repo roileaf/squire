@@ -204,7 +204,7 @@ const RECAP_RULE = 'Under What happened, tell the events in order, as the story 
 
 const inLanguage = (text, transcriptText) => {
   const lang = answerLanguage({ transcript: transcriptText });
-  return lang ? `${text}\n\nWrite your entire answer in ${lang}.` : text;
+  return lang ? `${text}\n\nWrite your entire answer in ${lang}, headings included.` : text;
 };
 
 export function summaryPrompt(transcriptText) {
