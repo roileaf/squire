@@ -5,6 +5,8 @@
 Update the Foundry module.
 
 - Assistant: drop journals, journal pages or actors on the assistant window (or press **Pin selected** for the selected tokens) to pin them. Pinned items show as chips above the question and go with every question until you remove them. A pinned actor goes whole; a pinned journal (even a whole chapter) sends the parts that match the question, in chapter order.
+- Assistant: Enter sends the question; Shift+Enter starts a new line.
+- Assistant: hovering the sources line under the answer lists every source, including the ones cut off as "+N".
 
 ## 1.1.1
 

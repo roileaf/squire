@@ -155,9 +155,9 @@ export function formatUsage({ sent = 0, received = 0, session = 0 } = {}) {
 
 const MAX_SOURCES = 6;
 
-/** "Scene: Hut · Bokken · +2": the context sections sent with an ask (non-empty, unique titles). */
-export function sourcesLine(sections) {
-  const titles = [
+/** Every source sent with an ask: non-empty sections (or the passages they name), unique titles. */
+export function sourceTitles(sections) {
+  return [
     ...new Set(
       (sections ?? [])
         .filter((s) => String(s?.text ?? '').trim())
@@ -166,6 +166,11 @@ export function sourcesLine(sections) {
         .filter(Boolean),
     ),
   ];
+}
+
+/** "Scene: Hut · Bokken · +2": the sources line, capped at MAX_SOURCES (the tooltip lists them all). */
+export function sourcesLine(sections) {
+  const titles = sourceTitles(sections);
   if (titles.length <= MAX_SOURCES) return titles.join(' · ');
   return [...titles.slice(0, MAX_SOURCES), `+${titles.length - MAX_SOURCES}`].join(' · ');
 }

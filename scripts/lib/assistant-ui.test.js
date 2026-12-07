@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions } from './assistant-ui.js';
+import { QUICK_HINTS, quickQuery, quickRequest, statusKey, nearBottom, answerBlocks, textDir, formatUsage, sourcesLine, campaignVocabulary, localOptions, sourceTitles } from './assistant-ui.js';
+
+test('sourceTitles lists every source, past the six the line shows', () => {
+  const sections = Array.from({ length: 9 }, (_, i) => ({ title: `S${i}`, text: 'x' }));
+  assert.deepEqual(sourceTitles(sections), ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8']);
+  assert.match(sourcesLine(sections), /\+3$/);
+});
 
 test('localOptions shows each local model, greyed out when the bot has none', () => {
   const opts = localOptions({ local: { summary: 'squire-moe', fast: null } }, { summary: false, fast: true });

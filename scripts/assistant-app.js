@@ -1,7 +1,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, pinOf } from './assistant-gather.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -58,6 +58,14 @@ function paintAnswer(el, text) {
 const STREAM_LOCKED = '[data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.${key}`);
+
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/** Hover text for the sources line: the hint, then every source on its own line (the line itself is cut). */
+function sourcesTooltip(list) {
+  const hint = `<em>${escapeHtml(t('SourcesHint'))}</em>`;
+  return list.length ? `${hint}<br>${list.map((s) => `• ${escapeHtml(s)}`).join('<br>')}` : hint;
+}
 const world = () => game.world.id;
 
 /** Campaign names that help the transcriber spell them: PCs, tokens on the scene, places, NPCs, journals. */
@@ -121,6 +129,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #summarising = false;
   #usage = { sent: 0, received: 0, session: 0 };
   #sources = '';
+  #sourceList = [];
   #linesFollow = true;
   #linesScroll = 0;
 
@@ -146,6 +155,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summarising: this.#summarising,
       usage: formatUsage(this.#usage),
       sources: this.#sources,
+      sourcesTooltip: sourcesTooltip(this.#sourceList),
       deep: this.#depth === 'deep',
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
@@ -191,8 +201,15 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     if (parts.includes('main')) {
       const main = this.parts.main;
-      main?.querySelector('textarea[name="question"]')?.addEventListener('input', (e) => {
+      const questionBox = main?.querySelector('textarea[name="question"]');
+      questionBox?.addEventListener('input', (e) => {
         this.#question = e.target.value;
+      });
+      // Enter asks; Shift+Enter is a new line (and Enter while an IME is composing is left alone).
+      questionBox?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+        e.preventDefault();
+        AssistantApp.#onAsk.call(this);
       });
       main?.querySelector('textarea[name="summary"]')?.addEventListener('input', (e) => {
         this.#summaryDraft = e.target.value;
@@ -280,6 +297,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     el.classList.toggle('hidden', !this.#sources);
     const span = el.querySelector('span');
     if (span) span.textContent = this.#sources;
+    el.dataset.tooltipHtml = sourcesTooltip(this.#sourceList);
   }
 
   /** A fresh session (listen, stop, clear): the running total starts again. */
@@ -297,6 +315,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const answerEl = this.#answerEl();
     if (answerEl) answerEl.replaceChildren();
     this.#sources = '';
+    this.#sourceList = [];
     this.#paintSources();
     this.#lockForStream(true);
     this.#showThinking(true);
@@ -305,6 +324,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const query = quickQuery({ question, quick, target, actorName, sceneName: canvas?.scene?.name });
       const context = await gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [] });
       this.#sources = sourcesLine(context?.sections);
+      this.#sourceList = sourceTitles(context?.sections);
       this.#paintSources();
       if (controller.signal.aborted) return;
       await botStream(

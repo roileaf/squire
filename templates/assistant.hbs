@@ -39,7 +39,7 @@
       <span>{{localize "SQUIRE.Assistant.Thinking"}}</span>
     </div>
     <div class="squire-answer" dir="auto" data-empty="{{localize "SQUIRE.Assistant.Empty"}}"></div>
-    <div class="squire-sources{{#unless sources}} hidden{{/unless}}" data-tooltip="{{localize "SQUIRE.Assistant.SourcesHint"}}"><i class="fa-solid fa-book-open"></i><span dir="auto">{{sources}}</span></div>
+    <div class="squire-sources{{#unless sources}} hidden{{/unless}}" data-tooltip-html="{{sourcesTooltip}}" data-tooltip-direction="UP"><i class="fa-solid fa-book-open"></i><span dir="auto">{{sources}}</span></div>
   </div>
 
   {{#if hasSummary}}

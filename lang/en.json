@@ -93,7 +93,7 @@
       "Stop": "Stop",
       "NotListening": "Not listening.",
       "ListeningIn": "Listening in {channel} ({people} people)",
-      "AskPlaceholder": "Ask about the scene, an NPC, the rules of this world…",
+      "AskPlaceholder": "Ask about the scene, an NPC, the rules of this world… (Enter to ask, Shift+Enter for a new line)",
       "Ask": "Ask",
       "Cancel": "Cancel",
       "Fast": "Fast",
