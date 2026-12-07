@@ -150,29 +150,32 @@ export function pinOf(doc) {
   return { uuid: doc.uuid, name, kind };
 }
 
-async function pinBody(doc) {
-  if (doc.documentName === 'Actor') {
-    const level = doc.system?.details?.level?.value;
-    const head = [doc.type, level != null ? `level ${level}` : '', hpText(doc)].filter(Boolean).join(', ');
-    return [head, actorText(doc, PINNED_TEXT_CHARS)].filter(Boolean).join('\n');
-  }
-  const pages = doc.documentName === 'JournalEntryPage' ? [doc] : doc.pages.contents.filter((p) => p.type === 'text');
-  return pages
-    .map((p) => storyText(p.text?.content))
-    .filter(Boolean)
-    .join('\n\n')
-    .slice(0, PINNED_TEXT_CHARS);
+function actorPin(actor) {
+  const level = actor.system?.details?.level?.value;
+  const head = [actor.type, level != null ? `level ${level}` : '', hpText(actor)].filter(Boolean).join(', ');
+  return [head, actorText(actor, PINNED_TEXT_CHARS)].filter(Boolean).join('\n');
 }
 
-/** Text of every pin that still exists (a deleted document is skipped). */
+/**
+ * Pins that still exist (a deleted document is skipped): actors as whole text; journals as
+ * passages in page order, which buildContext picks from by the question.
+ */
 async function pinnedPart(pins) {
   const items = [];
+  const passages = [];
   for (const pin of pins ?? []) {
     const doc = await fromUuid(pin.uuid).catch(() => null);
     if (!doc) continue;
-    items.push({ kind: pin.kind, name: pinOf(doc)?.name ?? pin.name, text: await pinBody(doc) });
+    if (doc.documentName === 'Actor') {
+      items.push({ kind: 'Actor', name: doc.name, text: actorPin(doc) });
+      continue;
+    }
+    const pages = doc.documentName === 'JournalEntryPage'
+      ? [doc]
+      : [...doc.pages.contents].filter((p) => p.type === 'text').sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+    for (const page of pages) passages.push(...pagePassages(page));
   }
-  return pinnedText(items);
+  return { text: pinnedText(items), passages };
 }
 
 function tokensPart() {
@@ -275,7 +278,7 @@ export async function gatherContext({ question = '', transcript = '', pins = [] 
   const [notes, scene, pinned, combat, tokens, passages] = await Promise.all([
     safe('notes', notesPart),
     safe('scene', scenePart),
-    safe('pinned', () => pinnedPart(pins)),
+    safe('pinned', () => pinnedPart(pins), { text: '', passages: [] }),
     safe('combat', combatPart),
     safe('tokens', tokensPart),
     safe('passages', passagesPart, []),
@@ -284,7 +287,8 @@ export async function gatherContext({ question = '', transcript = '', pins = [] 
     world: { title: game.world.title, system: game.system.title },
     notes,
     scene,
-    pinned,
+    pinned: pinned.text,
+    pinnedPassages: pinned.passages,
     combat,
     tokens,
     passages,

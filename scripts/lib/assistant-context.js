@@ -93,7 +93,26 @@ export function pinnedText(items = []) {
   return items.map((i) => (i.text ? `${i.kind}: ${i.name}\n${i.text}` : `${i.kind}: ${i.name}`)).join('\n\n');
 }
 
-export function buildContext({ world, notes, scene, pinned, combat, tokens, passages = [], query, budgetTokens }) {
+/**
+ * Passages of the journals the GM pinned, within maxTokens: the ones matching the question (best
+ * first while they fit), or from the start when nothing matches; returned in chapter order.
+ */
+function pickPinned(pinnedPassages, query, maxTokens) {
+  const order = new Map(pinnedPassages.map((p, i) => [p.id, i]));
+  const ranked = scorePassages(pinnedPassages, query);
+  const candidates = ranked.length ? ranked : pinnedPassages;
+  const chosen = [];
+  let room = maxTokens;
+  for (const p of candidates) {
+    const cost = estimateTokens(`### ${p.title}\n${p.text}`) + 1;
+    if (cost > room) continue;
+    chosen.push(p);
+    room -= cost;
+  }
+  return chosen.sort((a, b) => order.get(a.id) - order.get(b.id));
+}
+
+export function buildContext({ world, notes, scene, pinned, pinnedPassages = [], combat, tokens, passages = [], query, budgetTokens }) {
   const sections = [];
   let used = 0;
   const add = (title, text, stable) => {
@@ -113,8 +132,20 @@ export function buildContext({ world, notes, scene, pinned, combat, tokens, pass
   }
   add('Assistant Notes', notesText, true);
   add('Scene', fit(scene, cap(SCENE_SHARE)), true);
-  // What the GM pinned changes rarely, so it stays in the cacheable prefix.
-  add('Pinned by the GM', fit(pinned, cap(PINNED_SHARE)), true);
+  // Pinned actors go whole; pinned journals send the passages that fit the question, in chapter order.
+  const pinCap = cap(PINNED_SHARE);
+  const pinText = fit(pinned, pinCap);
+  const picked = pickPinned(pinnedPassages, query, pinCap - estimateTokens(pinText));
+  const pickedIds = new Set(picked.map((p) => p.id));
+  const pinBody = [pinText, ...picked.map((p) => `### ${p.title}\n${p.text}`)].filter(Boolean).join('\n\n');
+  if (pinBody) {
+    const titles = [...new Set(picked.map((p) => p.title))];
+    // Without journal passages the pinned text changes rarely, so it stays in the cacheable prefix.
+    sections.push({ title: 'Pinned by the GM', text: pinBody, stable: !picked.length, sources: pinText ? ['Pinned by the GM', ...titles] : titles });
+    used += estimateTokens(pinBody);
+  }
+  // A passage already sent as pinned isn't repeated among the story passages.
+  for (let i = pool.length - 1; i >= 0; i--) if (pickedIds.has(pool[i].id)) pool.splice(i, 1);
   add('Combat', fit(combat, cap(COMBAT_SHARE)), false);
   add('Selected and targeted', fit(tokens, cap(TOKENS_SHARE)), false);
 

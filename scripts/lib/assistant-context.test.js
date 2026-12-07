@@ -73,6 +73,30 @@ test('pinned items go after the scene, within their share of the budget', () => 
   assert.ok(estimateTokens(big.sections[0].text) <= 300);
 });
 
+test('pinned journal passages: best matches for the question, in chapter order, not repeated as story passages', () => {
+  const filler = 'river '.repeat(200);
+  const pinnedPassages = [
+    { id: 'c#0', title: 'Ch4 / Intro', text: `The chapter begins. ${filler}` },
+    { id: 'c#1', title: 'Ch4 / Event 1', text: 'The first kingdom event: rumours spread through the kingdom.' },
+    { id: 'c#2', title: 'Ch4 / Event 2', text: 'The second kingdom event follows: the rabble gather.' },
+    { id: 'c#3', title: 'Ch4 / Hunting', text: `Hunting the beast. ${filler}` },
+  ];
+  const ctx = buildContext({ world, passages: [pinnedPassages[2]], pinnedPassages, query: 'kingdom event', budgetTokens: 1000 });
+  const pinned = ctx.sections.find((s) => s.title === 'Pinned by the GM');
+  assert.ok(pinned.text.indexOf('Event 1') < pinned.text.indexOf('Event 2'), pinned.text);
+  assert.doesNotMatch(pinned.text, /Hunting/);
+  assert.equal(ctx.sections.find((s) => s.story), undefined);
+  assert.deepEqual(pinned.sources, ['Ch4 / Event 1', 'Ch4 / Event 2']);
+});
+
+test('pinned journal passages with no match for the question are sent from the start, within the share', () => {
+  const pinnedPassages = Array.from({ length: 10 }, (_, i) => ({ id: `p#${i}`, title: `P${i}`, text: 'word '.repeat(150) }));
+  const ctx = buildContext({ world, pinnedPassages, query: 'dragon', budgetTokens: 1000 });
+  const pinned = ctx.sections.find((s) => s.title === 'Pinned by the GM');
+  assert.match(pinned.text, /### P0/);
+  assert.ok(estimateTokens(pinned.text) <= 300);
+});
+
 test('pinnedText heads each item with its kind and name', () => {
   assert.equal(
     pinnedText([{ kind: 'Actor', name: 'Bokken', text: 'an old alchemist' }, { kind: 'Journal', name: 'Oleg', text: '' }]),

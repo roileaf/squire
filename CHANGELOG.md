@@ -4,7 +4,7 @@
 
 Update the Foundry module.
 
-- Assistant: drop journals, journal pages or actors on the assistant window (or press **Pin selected** for the selected tokens) to pin them. Pinned items show as chips above the question and go with every question until you remove them.
+- Assistant: drop journals, journal pages or actors on the assistant window (or press **Pin selected** for the selected tokens) to pin them. Pinned items show as chips above the question and go with every question until you remove them. A pinned actor goes whole; a pinned journal (even a whole chapter) sends the parts that match the question, in chapter order.
 
 ## 1.1.1
 
