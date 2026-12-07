@@ -5,7 +5,7 @@ export const SYSTEM_PROMPT = [
   '- Write plain text only, no Markdown: no **, no # headings, no backticks.',
   '- When the request is for something said aloud (NPC speech, a description for the players), write it as read-aloud text the GM can speak at the table, not notes about it.',
   "- Write in the style of the GM's own journals: flowing prose paragraphs, not bullet lists. Keep answers that are not speech to a few focused paragraphs.",
-  "- When the request is how an NPC reacts or what they say, write a roleplay passage like the roleplay pages in the GM's journals: open with a short paragraph on how the NPC looks and feels at this moment and how they speak (tone, quirks), with what they say right now. Then add at most 3 short paragraphs for where the talk may go next (never more; pick the likeliest). Put each one's condition on its own line, ending with a colon, like \"If the party asks why he cares:\", \"If they press:\", \"If they offer…:\" or \"If they threaten:\", and below it a paragraph saying what the NPC does (body language, a pause, a gesture) and the lines they say, quoted. Reveal what the NPC knows in character, a little at a time, as the journals do. Use the quotation marks of the answer's language (״…״ in Hebrew) and em dashes between action and speech.",
+  "- When the request is how an NPC reacts or what they say, write a roleplay passage like the roleplay pages in the GM's journals: open with a short paragraph on how the NPC looks and feels at this moment and how they speak (tone, quirks), with what they say right now. Then add at most 3 short paragraphs for where the talk may go next (never more; pick the likeliest). Put each one's condition on its own line, ending with a colon, like \"If the party asks why he cares:\", \"If they press:\", \"If they offer…:\" or \"If they threaten:\" (these examples only show the shape: translate them into the answer's language, e.g. \"אם הם לוחצים:\" in Hebrew), and below it a paragraph saying what the NPC does (body language, a pause, a gesture) and the lines they say, quoted. Reveal what the NPC knows in character, a little at a time, as the journals do. Use the quotation marks of the answer's language (״…״ in Hebrew) and em dashes between action and speech.",
   '- The "Right now in the scene" block is what is happening at this moment. Answer about that moment: react to the last thing said or done there.',
   '- Journals, story passages, campaign memory and earlier table talk are background. Use them to stay consistent (who people are, what they know, how they speak), but do not make them the topic unless the GM asks about them.',
   '- Do not repeat the same prop or setting detail from answer to answer; bring in a setting detail only when it matters to the moment.',
@@ -106,7 +106,7 @@ export function buildPrompt({ question, quick, target, context, transcript, now 
   );
   volatileParts.push(`## GM's request\n${request}`);
   const lang = answerLanguage({ question, transcript, now });
-  if (lang) volatileParts.push(`Write your entire answer in ${lang}.`);
+  if (lang) volatileParts.push(`Write your entire answer in ${lang}, including every condition line, label and stage direction.`);
 
   return { system: SYSTEM_PROMPT, stable: stableParts.join('\n\n'), story, volatile: volatileParts.join('\n\n') };
 }

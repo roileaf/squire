@@ -7,6 +7,8 @@ Update the bot.
 - Assistant: session summaries can run on a local model (Ollama, LM Studio or any OpenAI-compatible server), so they cost no Claude tokens. Set `ASSISTANT_SUMMARY_LLM=openai`; long sessions are summarised in parts, then merged. `bot/ollama/squire-gemma.Modelfile` sets up Gemma 3 12B (about 8 GB of VRAM).
 - Assistant: `ASSISTANT_LLM=openai` runs all answers on such a server too.
 - Assistant: the transcript list follows the newest line instead of jumping to the top.
+- Assistant: summaries open with "What happened", the story of the session in order, and leave out table chatter.
+- Assistant: branch headings in NPC answers ("If they press:") come out in the answer's language, not English.
 
 ## 1.0.0
 

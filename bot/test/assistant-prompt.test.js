@@ -167,9 +167,9 @@ test('answerLanguage follows the typed question, else the table talk', () => {
 
 test('buildPrompt ends with an explicit answer-language line', () => {
   const p = buildPrompt({ question: 'איך בוקן מגיב?', transcript: '', now: '' });
-  assert.match(p.volatile, /Write your entire answer in Hebrew\.$/);
+  assert.match(p.volatile, /Write your entire answer in Hebrew, including every condition line[^\n]*\.$/);
   const q = buildPrompt({ quick: 'npc', target: 'Bokken', transcript: '', now: '[10:00:00] Roi: שלום לך' });
-  assert.match(q.volatile, /Write your entire answer in Hebrew\.$/);
+  assert.match(q.volatile, /Write your entire answer in Hebrew, including every condition line[^\n]*\.$/);
 });
 
 test('summary is told to write in the table talk language', () => {
@@ -208,4 +208,14 @@ test('a partial merge asks for combined notes, not the final draft', () => {
 test('summaries leave out table chatter', () => {
   assert.match(SUMMARY_SYSTEM_PROMPT, /chatter/i);
   assert.match(SUMMARY_SYSTEM_PROMPT, /dice/i);
+});
+
+test('the English condition-line examples are marked as shapes to translate', () => {
+  assert.match(SYSTEM_PROMPT, /translate them/i);
+  assert.match(SYSTEM_PROMPT, /אם הם לוחצים:/);
+});
+
+test('the answer-language line names the condition lines too', () => {
+  const p = buildPrompt({ quick: 'next', context, transcript: '[10:00:00] Ann: שלום לכולם, מה קורה פה עכשיו?' });
+  assert.match(p.volatile, /Write your entire answer in Hebrew, including every condition line/);
 });
