@@ -1,11 +1,13 @@
 // Live assistant: Foundry-side context gathering and the GM-only Assistant Notes journal.
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
-import { buildContext, splitPassages } from './lib/assistant-context.js';
+import { buildContext, splitPassages, pinnedText } from './lib/assistant-context.js';
 import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText } from './lib/assistant-notes.js';
 import { cleanText } from './lib/search-index.js';
 
 const NOTES_NAME = 'Assistant Notes';
 const TOKEN_TEXT_CHARS = 600;
+/** Per pinned item; the whole pinned section is also capped by the budget. */
+const PINNED_TEXT_CHARS = 6000;
 
 /**
  * Story text for the GM's own assistant: keep GM secret blocks (cleanText would drop them),
@@ -118,7 +120,7 @@ function combatPart() {
   return lines.join('\n');
 }
 
-function actorText(actor) {
+function actorText(actor, max = TOKEN_TEXT_CHARS) {
   const sys = actor?.system ?? {};
   const bio = sys.details?.biography;
   const candidates = [
@@ -130,7 +132,47 @@ function actorText(actor) {
     typeof sys.description === 'string' ? sys.description : sys.description?.value,
   ];
   const html = candidates.find((v) => typeof v === 'string' && v.trim());
-  return html ? cleanText(html).slice(0, TOKEN_TEXT_CHARS) : '';
+  return html ? cleanText(html).slice(0, max) : '';
+}
+
+/* -------------------------------------------- */
+/*  Pinned items (dropped on the window)        */
+/* -------------------------------------------- */
+
+/** The kinds the window accepts, by document name. */
+export const PINNABLE = ['JournalEntry', 'JournalEntryPage', 'Actor'];
+
+/** A dropped or selected document as a pin: { uuid, name, kind } (null for anything else). */
+export function pinOf(doc) {
+  if (!doc || !PINNABLE.includes(doc.documentName)) return null;
+  const kind = doc.documentName === 'Actor' ? 'Actor' : 'Journal';
+  const name = doc.documentName === 'JournalEntryPage' ? `${doc.parent?.name ?? ''} / ${doc.name}` : doc.name;
+  return { uuid: doc.uuid, name, kind };
+}
+
+async function pinBody(doc) {
+  if (doc.documentName === 'Actor') {
+    const level = doc.system?.details?.level?.value;
+    const head = [doc.type, level != null ? `level ${level}` : '', hpText(doc)].filter(Boolean).join(', ');
+    return [head, actorText(doc, PINNED_TEXT_CHARS)].filter(Boolean).join('\n');
+  }
+  const pages = doc.documentName === 'JournalEntryPage' ? [doc] : doc.pages.contents.filter((p) => p.type === 'text');
+  return pages
+    .map((p) => storyText(p.text?.content))
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, PINNED_TEXT_CHARS);
+}
+
+/** Text of every pin that still exists (a deleted document is skipped). */
+async function pinnedPart(pins) {
+  const items = [];
+  for (const pin of pins ?? []) {
+    const doc = await fromUuid(pin.uuid).catch(() => null);
+    if (!doc) continue;
+    items.push({ kind: pin.kind, name: pinOf(doc)?.name ?? pin.name, text: await pinBody(doc) });
+  }
+  return pinnedText(items);
 }
 
 function tokensPart() {
@@ -229,10 +271,11 @@ async function safe(name, fn, fallback = '') {
 }
 
 /** Budgeted context for /api/assistant/ask: notes, scene, combat, tokens and the best story passages. */
-export async function gatherContext({ question = '', transcript = '' } = {}) {
-  const [notes, scene, combat, tokens, passages] = await Promise.all([
+export async function gatherContext({ question = '', transcript = '', pins = [] } = {}) {
+  const [notes, scene, pinned, combat, tokens, passages] = await Promise.all([
     safe('notes', notesPart),
     safe('scene', scenePart),
+    safe('pinned', () => pinnedPart(pins)),
     safe('combat', combatPart),
     safe('tokens', tokensPart),
     safe('passages', passagesPart, []),
@@ -241,6 +284,7 @@ export async function gatherContext({ question = '', transcript = '' } = {}) {
     world: { title: game.world.title, system: game.system.title },
     notes,
     scene,
+    pinned,
     combat,
     tokens,
     passages,

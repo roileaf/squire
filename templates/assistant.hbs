@@ -1,10 +1,18 @@
 <section class="squire-assistant-main">
   <div class="squire-composer">
+    <div class="squire-pins{{#unless pins.length}} empty{{/unless}}">
+      {{#each pins}}
+      <span class="squire-pin" data-tooltip="{{kind}}"><i class="fa-solid {{#if (eq kind "Actor")}}fa-user{{else}}fa-book-open{{/if}}"></i><span>{{name}}</span><button type="button" data-action="unpin" data-uuid="{{uuid}}" aria-label="{{localize "SQUIRE.Assistant.Pins.Remove"}}"><i class="fa-solid fa-xmark"></i></button></span>
+      {{else}}
+      <span class="squire-pins-hint"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Hint"}}</span>
+      {{/each}}
+    </div>
     <textarea name="question" rows="3" placeholder="{{localize "SQUIRE.Assistant.AskPlaceholder"}}">{{question}}</textarea>
     <div class="squire-composer-bar">
       <button type="button" data-action="depth" class="squire-chip squire-depth{{#if deep}} active{{/if}}" data-tooltip="{{#if deep}}{{localize "SQUIRE.Assistant.Deep"}}{{else}}{{localize "SQUIRE.Assistant.Fast"}}{{/if}}">
         {{#if deep}}<i class="fa-solid fa-brain"></i> {{localize "SQUIRE.Assistant.Deep"}}{{else}}<i class="fa-solid fa-bolt"></i> {{localize "SQUIRE.Assistant.Fast"}}{{/if}}
       </button>
+      <button type="button" data-action="pinSelected" class="squire-chip" data-tooltip="{{localize "SQUIRE.Assistant.Pins.SelectedHint"}}"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Selected"}}</button>
       <span class="squire-spacer"></span>
       <button type="button" data-action="cancel" class="squire-cancel hidden"><i class="fa-solid fa-xmark"></i> {{localize "SQUIRE.Assistant.Cancel"}}</button>
       <button type="button" data-action="ask" class="squire-primary"><i class="fa-solid fa-paper-plane"></i> {{localize "SQUIRE.Assistant.Ask"}}</button>

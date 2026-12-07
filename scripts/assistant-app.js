@@ -1,6 +1,6 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
-import { appendToNotes, gatherContext } from './assistant-gather.js';
+import { appendToNotes, gatherContext, pinOf } from './assistant-gather.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -93,6 +93,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       endSession: AssistantApp.#onEndSession,
       approveSummary: AssistantApp.#onApproveSummary,
       savePacks: AssistantApp.#onSavePacks,
+      unpin: AssistantApp.#onUnpin,
+      pinSelected: AssistantApp.#onPinSelected,
     },
   };
 
@@ -148,6 +150,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
       packs,
+      pins: getSetting('assistantPinned') ?? [],
       languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
       local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${o.key === 'summary' ? 'Summary' : 'Fast'}` })),
     };
@@ -155,6 +158,15 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onFirstRender(context, options) {
     super._onFirstRender?.(context, options);
+    // The whole window takes drops of journals, pages and actors (the root element survives re-renders).
+    this.element.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      this.element.classList.add('squire-dragover');
+    });
+    this.element.addEventListener('dragleave', (e) => {
+      if (!this.element.contains(e.relatedTarget)) this.element.classList.remove('squire-dragover');
+    });
+    this.element.addEventListener('drop', (e) => this.#onDrop(e));
     this.#refresh();
     this.#timer = setInterval(() => this.#refresh(), POLL_MS);
   }
@@ -291,7 +303,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     let sent = 0;
     try {
       const query = quickQuery({ question, quick, target, actorName, sceneName: canvas?.scene?.name });
-      const context = await gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n') });
+      const context = await gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [] });
       this.#sources = sourcesLine(context?.sections);
       this.#paintSources();
       if (controller.signal.aborted) return;
@@ -441,6 +453,45 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     this.render({ parts: ['main'] });
     await this.#refresh();
+  }
+
+  /** Adds pins (skipping ones already there) and redraws the chips. */
+  async #addPins(pins) {
+    const current = getSetting('assistantPinned') ?? [];
+    const fresh = pins.filter((p) => p && !current.some((c) => c.uuid === p.uuid));
+    if (!fresh.length) return;
+    await setSetting('assistantPinned', [...current, ...fresh]);
+    this.render({ parts: ['main'] });
+  }
+
+  async #onDrop(event) {
+    event.preventDefault();
+    this.element.classList.remove('squire-dragover');
+    const editor = foundry.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
+    let data;
+    try {
+      data = editor.getDragEventData(event);
+    } catch {
+      return;
+    }
+    // Plain text dragged in (no document) is simply ignored.
+    if (!data?.uuid) return;
+    const doc = await fromUuid(data.uuid).catch(() => null);
+    const pin = pinOf(doc);
+    if (!pin) return ui.notifications.warn(t('Pins.Unsupported'));
+    await this.#addPins([pin]);
+  }
+
+  static async #onUnpin(event, target) {
+    const pins = (getSetting('assistantPinned') ?? []).filter((p) => p.uuid !== target.dataset.uuid);
+    await setSetting('assistantPinned', pins);
+    this.render({ parts: ['main'] });
+  }
+
+  static async #onPinSelected() {
+    const actors = (canvas?.tokens?.controlled ?? []).map((tok) => tok.actor).filter(Boolean);
+    if (!actors.length) return ui.notifications.warn(t('Pins.NoSelection'));
+    await this.#addPins(actors.map((a) => pinOf(a)));
   }
 
   static async #onSavePacks() {

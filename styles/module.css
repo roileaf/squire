@@ -676,6 +676,54 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-local code { font-size: var(--font-size-11, 0.7rem); color: var(--sq-muted); }
 .squire-assistant .squire-local.disabled { opacity: 0.5; }
 .squire-assistant .squire-lang { margin-bottom: 0.3rem; }
+
+/* pinned context */
+.squire-assistant .squire-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0;
+}
+.squire-assistant .squire-pins-hint {
+  font-size: var(--font-size-12, 0.8rem);
+  color: var(--sq-muted);
+}
+.squire-assistant .squire-pins-hint i { margin-inline-end: 0.3rem; }
+.squire-assistant .squire-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.1rem 0.2rem 0.1rem 0.5rem;
+  border: 1px solid var(--sq-line);
+  border-radius: 999px;
+  background: var(--sq-surface-2);
+  font-size: var(--font-size-12, 0.8rem);
+}
+.squire-assistant .squire-pin > i { color: var(--sq-accent); }
+.squire-assistant .squire-pin span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.squire-assistant .squire-pin button {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  line-height: 1;
+}
+.squire-assistant .squire-pin button i { margin: 0; font-size: 0.7rem; }
+.squire-assistant .squire-pin button:hover { background: var(--sq-surface-2); }
+.squire-assistant.squire-dragover .squire-composer {
+  outline: 2px dashed var(--sq-accent);
+  outline-offset: 2px;
+}
 .squire-assistant .squire-lang select { flex: 1; min-width: 0; }
 .squire-assistant .squire-lang span { flex: none; }
 .squire-assistant .squire-local-hint { margin: 0.3rem 0 0; font-size: var(--font-size-12, 0.8rem); color: var(--sq-muted); }

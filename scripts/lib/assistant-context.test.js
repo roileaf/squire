@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateTokens, words, scorePassages, splitPassages, buildContext } from './assistant-context.js';
+import { estimateTokens, words, scorePassages, splitPassages, buildContext, pinnedText } from './assistant-context.js';
 
 const world = { title: 'Kingmaker', system: 'pf2e' };
 const total = (ctx) => ctx.sections.reduce((n, s) => n + estimateTokens(s.text), 0);
@@ -63,6 +63,21 @@ test('buildContext orders sections and marks stability', () => {
     [['Assistant Notes', true, false], ['Scene', true, false], ['Combat', false, false], ['Selected and targeted', false, false], ['Story passages', false, true]],
   );
   assert.equal(ctx.sections[4].text, '### Lair\ndragon lair');
+});
+
+test('pinned items go after the scene, within their share of the budget', () => {
+  const ctx = buildContext({ world, notes: 'n', scene: 's', pinned: 'Actor: Bokken\nan old alchemist', passages: [], query: 'x', budgetTokens: 1000 });
+  assert.deepEqual(ctx.sections.map((s) => s.title), ['Assistant Notes', 'Scene', 'Pinned by the GM']);
+  assert.match(ctx.sections[2].text, /Bokken/);
+  const big = buildContext({ world, pinned: 'word '.repeat(5000), passages: [], query: 'x', budgetTokens: 1000 });
+  assert.ok(estimateTokens(big.sections[0].text) <= 300);
+});
+
+test('pinnedText heads each item with its kind and name', () => {
+  assert.equal(
+    pinnedText([{ kind: 'Actor', name: 'Bokken', text: 'an old alchemist' }, { kind: 'Journal', name: 'Oleg', text: '' }]),
+    'Actor: Bokken\nan old alchemist\n\nJournal: Oleg',
+  );
 });
 
 test('buildContext omits empty sections', () => {

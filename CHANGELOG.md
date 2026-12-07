@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Update the Foundry module.
+
+- Assistant: drop journals, journal pages or actors on the assistant window (or press **Pin selected** for the selected tokens) to pin them. Pinned items show as chips above the question and go with every question until you remove them.
+
 ## 1.1.1
 
 Update the Foundry module and the bot.

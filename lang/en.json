@@ -119,6 +119,14 @@
       "Sources": "Story compendiums",
       "SavePacks": "Save compendiums",
       "Options": "Options",
+      "Pins": {
+        "Hint": "Drop journals, pages or actors here to add them to every question",
+        "Selected": "Pin selected",
+        "SelectedHint": "Pin the actors of the selected tokens",
+        "Remove": "Remove",
+        "NoSelection": "Select one or more tokens first.",
+        "Unsupported": "Only journals, journal pages and actors can be pinned."
+      },
       "Language": {
         "Label": "Answer language",
         "Auto": "Auto (from the question and table talk)"

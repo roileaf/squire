@@ -10,6 +10,7 @@ const NOTES_SHARE = 0.4;
 const SCENE_SHARE = 0.15;
 const COMBAT_SHARE = 0.1;
 const TOKENS_SHARE = 0.1;
+const PINNED_SHARE = 0.3;
 const RELEVANCE = 1 / 3;
 const MAX_PASSAGES = 6;
 
@@ -87,7 +88,12 @@ function fit(text, maxTokens, keep = 'start') {
   return keep === 'end' ? `…${s.slice(s.length - room)}` : `${s.slice(0, room)}…`;
 }
 
-export function buildContext({ world, notes, scene, combat, tokens, passages = [], query, budgetTokens }) {
+/** Journals and actors the GM dropped on the window: "Kind: Name" then the text, one block each. */
+export function pinnedText(items = []) {
+  return items.map((i) => (i.text ? `${i.kind}: ${i.name}\n${i.text}` : `${i.kind}: ${i.name}`)).join('\n\n');
+}
+
+export function buildContext({ world, notes, scene, pinned, combat, tokens, passages = [], query, budgetTokens }) {
   const sections = [];
   let used = 0;
   const add = (title, text, stable) => {
@@ -107,6 +113,8 @@ export function buildContext({ world, notes, scene, combat, tokens, passages = [
   }
   add('Assistant Notes', notesText, true);
   add('Scene', fit(scene, cap(SCENE_SHARE)), true);
+  // What the GM pinned changes rarely, so it stays in the cacheable prefix.
+  add('Pinned by the GM', fit(pinned, cap(PINNED_SHARE)), true);
   add('Combat', fit(combat, cap(COMBAT_SHARE)), false);
   add('Selected and targeted', fit(tokens, cap(TOKENS_SHARE)), false);
 
