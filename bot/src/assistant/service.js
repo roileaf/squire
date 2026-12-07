@@ -96,7 +96,7 @@ const consentNotice = (worldTitle) =>
 
 const humans = (channel) => [...(channel?.members?.values?.() ?? [])].filter((m) => !m.user?.bot);
 
-export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, summarizer, now = Date.now }) {
+export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, summarizer, fastLlm, now = Date.now }) {
   let session = null; // { world, worldTitle, channel, connection, receiver, summaryPending }
 
   async function safe(fn) {
@@ -278,6 +278,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     while (split > 0 && lines.length - split < NOW_LINES && (quiet ? lines.length - split < NOW_MIN_LINES : lines[split - 1].at >= nowFrom)) split--;
     const earlier = lines.slice(0, split);
     const recent = lines.slice(split);
+    // NPC roleplay is read aloud, so its prose quality matters more than speed: always the deep model.
+    const useDeep = deep || quick === 'npc';
+    // An optional Fast-tier provider (e.g. a local model) takes quick buttons and Fast questions.
+    const route = !useDeep && fastLlm ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
     const prompt = buildPrompt({
       question,
       quick,
@@ -286,12 +290,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       transcript: earlier.length ? transcript.format(earlier) : '',
       now: recent.length ? transcript.format(recent) : '',
       // Small local models follow a short, task-first prompt far better than the full rule set.
-      compact: llm.provider === 'openai',
+      compact: route.llm.provider === 'openai',
     });
     onPrompt?.(estimateTokens(prompt));
-    // NPC roleplay is read aloud, so its prose quality matters more than speed: always the deep model.
-    const model = deep || quick === 'npc' ? models.deep : models.fast;
-    yield* llm.ask({ ...prompt, model, signal });
+    yield* route.llm.ask({ ...prompt, model: route.model, signal });
   }
 
   async function summary(world) {

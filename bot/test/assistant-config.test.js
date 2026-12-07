@@ -113,3 +113,18 @@ test('assistant config: ASSISTANT_LLM_THINK=on lets local models think', () => {
   assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai' }).llm.think, false);
   assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai', ASSISTANT_LLM_THINK: 'on' }).llm.think, true);
 });
+
+test('assistant config: no fast-tier override by default', () => {
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on' }).fast, null);
+});
+
+test('assistant config: Fast answers can use their own local model', () => {
+  const c = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_FAST_LLM: 'openai', ASSISTANT_FAST_MODEL: 'squire-gemma' });
+  assert.equal(c.llm.provider, 'claude-code');
+  assert.equal(c.fast.llm.provider, 'openai');
+  assert.equal(c.fast.llm.url, 'http://127.0.0.1:11434/v1');
+  assert.equal(c.fast.llm.temperature, 0.2);
+  assert.equal(c.fast.model, 'squire-gemma');
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_FAST_LLM: 'openai', ASSISTANT_FAST_URL: 'http://lm:1/v1' }).fast.llm.url, 'http://lm:1/v1');
+  assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_FAST_LLM: 'gpt' }), /ASSISTANT_FAST_LLM/);
+});

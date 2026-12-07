@@ -11,7 +11,7 @@ const VC = '333333333333333333';
 
 const VoiceConnectionStatus = { Ready: 'ready', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' };
 
-function setup({ entersState, members, summarizer, provider = 'fake' } = {}) {
+function setup({ entersState, members, summarizer, fastLlm, provider = 'fake' } = {}) {
   const nameGate = { wait: null };
   const sent = [];
   const presence = [];
@@ -85,6 +85,7 @@ function setup({ entersState, members, summarizer, provider = 'fake' } = {}) {
     optOut,
     models: { fast: 'haiku', deep: 'sonnet' },
     summarizer,
+    fastLlm,
   });
   return { assistant, sent, presence, voice, connections, prompts, transcript, optSet, channel, unsub, gate, nameGate };
 }
@@ -627,4 +628,20 @@ test('a local (openai) provider gets the compact prompt', async () => {
   const { assistant: cloud, prompts: cloudPrompts } = setup();
   await collect(cloud.ask({ world: 'w1', quick: 'here' }));
   assert.doesNotMatch(cloudPrompts[0].volatile, /^## Task/);
+});
+
+test('with a Fast-tier model, quick buttons and Fast questions go local; NPC and Deep stay on the main model', async () => {
+  const local = [];
+  const fastLlm = { llm: { provider: 'openai', async *ask(args) { local.push(args); yield 'local'; } }, model: 'squire-gemma' };
+  const { assistant, prompts } = setup({ fastLlm });
+  assert.equal(await collect(assistant.ask({ world: 'w1', quick: 'here' })), 'local');
+  await collect(assistant.ask({ world: 'w1', question: 'q' }));
+  assert.equal(local.length, 2);
+  assert.equal(local[0].model, 'squire-gemma');
+  assert.match(local[0].volatile, /^## Task/);
+  await collect(assistant.ask({ world: 'w1', quick: 'npc', target: 'Bokken' }));
+  await collect(assistant.ask({ world: 'w1', question: 'q', depth: 'deep' }));
+  assert.equal(local.length, 2);
+  assert.deepEqual(prompts.map((p) => p.model), ['sonnet', 'sonnet']);
+  assert.doesNotMatch(prompts[0].volatile, /^## Task/);
 });

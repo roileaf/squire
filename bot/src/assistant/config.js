@@ -62,20 +62,28 @@ export function loadAssistantConfig(env = process.env) {
     deep: model(p, env.ASSISTANT_MODEL_DEEP, 'deep'),
   };
 
-  let summary = null;
-  if (String(env.ASSISTANT_SUMMARY_LLM || '').trim()) {
-    const sp = provider(env.ASSISTANT_SUMMARY_LLM, '', 'ASSISTANT_SUMMARY_LLM');
-    const sameServer = sp === 'openai' && p === 'openai';
-    const chunk = Number.parseInt(env.ASSISTANT_SUMMARY_CHUNK_CHARS, 10);
-    summary = {
-      llm: connection(sp, env, {
-        urlValue: env.ASSISTANT_SUMMARY_URL || (sameServer ? env.ASSISTANT_LLM_URL : ''),
-        urlName: 'ASSISTANT_SUMMARY_URL',
-        key: env.ASSISTANT_SUMMARY_KEY || (sameServer ? env.ASSISTANT_LLM_KEY : ''),
+  /** An optional second provider for one job (ASSISTANT_<NAME>_LLM / _MODEL / _URL / _KEY), or null. */
+  const override = (name) => {
+    const raw = String(env[`ASSISTANT_${name}_LLM`] || '').trim();
+    if (!raw) return null;
+    const op = provider(raw, '', `ASSISTANT_${name}_LLM`);
+    const sameServer = op === 'openai' && p === 'openai';
+    return {
+      llm: connection(op, env, {
+        urlValue: env[`ASSISTANT_${name}_URL`] || (sameServer ? env.ASSISTANT_LLM_URL : ''),
+        urlName: `ASSISTANT_${name}_URL`,
+        key: env[`ASSISTANT_${name}_KEY`] || (sameServer ? env.ASSISTANT_LLM_KEY : ''),
       }),
-      model: model(sp, env.ASSISTANT_SUMMARY_MODEL, 'deep'),
-      chunkChars: chunk > 0 ? chunk : sp === 'openai' ? LOCAL_CHUNK_CHARS : 0,
+      model: model(op, env[`ASSISTANT_${name}_MODEL`], 'deep'),
     };
+  };
+
+  // Fast answers (quick buttons, Fast questions) on another provider; NPC lines and Deep stay on ASSISTANT_LLM.
+  const fast = override('FAST');
+  const summary = override('SUMMARY');
+  if (summary) {
+    const chunk = Number.parseInt(env.ASSISTANT_SUMMARY_CHUNK_CHARS, 10);
+    summary.chunkChars = chunk > 0 ? chunk : summary.llm.provider === 'openai' ? LOCAL_CHUNK_CHARS : 0;
   }
 
   return {
@@ -87,6 +95,7 @@ export function loadAssistantConfig(env = process.env) {
       language: env.ASSISTANT_STT_LANGUAGE || '',
     },
     llm,
+    fast,
     summary,
   };
 }
