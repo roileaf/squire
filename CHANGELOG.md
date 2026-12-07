@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Update the bot.
+
+- Assistant: session summaries can run on a local model (Ollama, LM Studio or any OpenAI-compatible server), so they cost no Claude tokens. Set `ASSISTANT_SUMMARY_LLM=openai`; long sessions are summarised in parts, then merged. `bot/ollama/squire-gemma.Modelfile` sets up Gemma 3 12B (about 8 GB of VRAM).
+- Assistant: `ASSISTANT_LLM=openai` runs all answers on such a server too.
+- Assistant: the transcript list follows the newest line instead of jumping to the top.
+
 ## 1.0.0
 
 Update the Foundry module (a new install, see below) and the bot.

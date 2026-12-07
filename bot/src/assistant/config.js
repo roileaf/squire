@@ -1,49 +1,86 @@
-const PROVIDERS = ['claude-code', 'anthropic'];
+const PROVIDERS = ['claude-code', 'anthropic', 'openai'];
 
 // Claude Code takes short aliases; the Anthropic Messages API needs full model ids.
+// openai is any OpenAI-compatible server (Ollama, LM Studio, llama.cpp); defaults suit Ollama.
 const DEFAULT_MODELS = {
   'claude-code': { fast: 'haiku', deep: 'sonnet' },
   anthropic: { fast: 'claude-haiku-5-5', deep: 'claude-sonnet-5-5' },
+  openai: { fast: 'gemma3:12b', deep: 'gemma3:12b' },
 };
 const API_ALIASES = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+const OPENAI_URL = 'http://127.0.0.1:11434/v1';
+// Local models get the transcript in parts this size (characters), so it fits a modest context window.
+const LOCAL_CHUNK_CHARS = 12000;
 
 function model(provider, value, kind) {
   const m = String(value || '').trim() || DEFAULT_MODELS[provider][kind];
   return provider === 'anthropic' ? API_ALIASES[m.toLowerCase()] ?? m : m;
 }
 
+function url(value, fallback, name) {
+  const u = String(value || fallback).trim().replace(/\/+$/, '');
+  try {
+    new URL(u);
+  } catch {
+    throw new Error(`${name} is not a valid URL`);
+  }
+  return u;
+}
+
+function provider(value, fallback, name) {
+  const p = String(value || fallback).trim();
+  if (!PROVIDERS.includes(p)) throw new Error(`${name} must be ${PROVIDERS.join('|')}, got "${p}"`);
+  return p;
+}
+
+/** Connection settings for one provider (no model choice). */
+function connection(p, env, { urlValue, urlName, key }) {
+  const apiKey = p === 'anthropic' ? (env.ANTHROPIC_API_KEY || '').trim() : p === 'openai' ? String(key || '').trim() : '';
+  if (p === 'anthropic' && !apiKey) throw new Error('ASSISTANT_LLM=anthropic needs ANTHROPIC_API_KEY');
+  const out = { provider: p, apiKey, claudePath: env.CLAUDE_PATH || 'claude' };
+  if (p === 'openai') out.url = url(urlValue, OPENAI_URL, urlName);
+  return out;
+}
+
 /**
  * Read the live GM assistant config from env. Everything is off unless ASSISTANT=on.
- * Throws on an unknown ASSISTANT_LLM, anthropic without a key, or a malformed ASSISTANT_STT_URL.
+ * Throws on an unknown provider, anthropic without a key, or a malformed URL.
+ * ASSISTANT_SUMMARY_LLM optionally sends session summaries to another provider (e.g. a local model).
  */
 export function loadAssistantConfig(env = process.env) {
   if (env.ASSISTANT !== 'on') return { enabled: false };
-  const provider = (env.ASSISTANT_LLM || 'claude-code').trim();
-  if (!PROVIDERS.includes(provider)) {
-    throw new Error(`ASSISTANT_LLM must be ${PROVIDERS.join('|')}, got "${provider}"`);
+  const p = provider(env.ASSISTANT_LLM, 'claude-code', 'ASSISTANT_LLM');
+  const llm = {
+    ...connection(p, env, { urlValue: env.ASSISTANT_LLM_URL, urlName: 'ASSISTANT_LLM_URL', key: env.ASSISTANT_LLM_KEY }),
+    fast: model(p, env.ASSISTANT_MODEL_FAST, 'fast'),
+    deep: model(p, env.ASSISTANT_MODEL_DEEP, 'deep'),
+  };
+
+  let summary = null;
+  if (String(env.ASSISTANT_SUMMARY_LLM || '').trim()) {
+    const sp = provider(env.ASSISTANT_SUMMARY_LLM, '', 'ASSISTANT_SUMMARY_LLM');
+    const sameServer = sp === 'openai' && p === 'openai';
+    const chunk = Number.parseInt(env.ASSISTANT_SUMMARY_CHUNK_CHARS, 10);
+    summary = {
+      llm: connection(sp, env, {
+        urlValue: env.ASSISTANT_SUMMARY_URL || (sameServer ? env.ASSISTANT_LLM_URL : ''),
+        urlName: 'ASSISTANT_SUMMARY_URL',
+        key: env.ASSISTANT_SUMMARY_KEY || (sameServer ? env.ASSISTANT_LLM_KEY : ''),
+      }),
+      model: model(sp, env.ASSISTANT_SUMMARY_MODEL, 'deep'),
+      chunkChars: chunk > 0 ? chunk : sp === 'openai' ? LOCAL_CHUNK_CHARS : 0,
+    };
   }
-  const apiKey = (env.ANTHROPIC_API_KEY || '').trim();
-  if (provider === 'anthropic' && !apiKey) throw new Error('ASSISTANT_LLM=anthropic needs ANTHROPIC_API_KEY');
-  const sttUrl = (env.ASSISTANT_STT_URL || 'http://127.0.0.1:8790').trim().replace(/\/+$/, '');
-  try {
-    new URL(sttUrl);
-  } catch {
-    throw new Error('ASSISTANT_STT_URL is not a valid URL');
-  }
+
   return {
     enabled: true,
     stt: {
-      url: sttUrl,
+      url: url(env.ASSISTANT_STT_URL, 'http://127.0.0.1:8790', 'ASSISTANT_STT_URL'),
       key: env.ASSISTANT_STT_KEY || '',
       model: env.ASSISTANT_STT_MODEL || '',
       language: env.ASSISTANT_STT_LANGUAGE || '',
     },
-    llm: {
-      provider,
-      apiKey,
-      fast: model(provider, env.ASSISTANT_MODEL_FAST, 'fast'),
-      deep: model(provider, env.ASSISTANT_MODEL_DEEP, 'deep'),
-      claudePath: env.CLAUDE_PATH || 'claude',
-    },
+    llm,
+    summary,
   };
 }

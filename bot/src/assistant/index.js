@@ -30,6 +30,7 @@ export async function createAssistantRuntime({ env, client, dataDir }) {
     transcript: createTranscript(),
     optOut: await createOptOutStore(dataDir),
     models: { fast: cfg.llm.fast, deep: cfg.llm.deep },
+    summarizer: cfg.summary ? { llm: createLlm(cfg.summary.llm), model: cfg.summary.model, chunkChars: cfg.summary.chunkChars } : undefined,
   });
   return { assistant };
 }

@@ -11,7 +11,7 @@ const VC = '333333333333333333';
 
 const VoiceConnectionStatus = { Ready: 'ready', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' };
 
-function setup({ entersState, members } = {}) {
+function setup({ entersState, members, summarizer } = {}) {
   const nameGate = { wait: null };
   const sent = [];
   const presence = [];
@@ -84,6 +84,7 @@ function setup({ entersState, members } = {}) {
     transcript,
     optOut,
     models: { fast: 'haiku', deep: 'sonnet' },
+    summarizer,
   });
   return { assistant, sent, presence, voice, connections, prompts, transcript, optSet, channel, unsub, gate, nameGate };
 }
@@ -555,4 +556,49 @@ test('listen keeps a cleaned vocabulary for the session', async () => {
   const env = setup();
   await env.assistant.listen(listenArgs({ vocabulary: ['Bokken', ' Oleg ', 'Bokken', ''] }));
   assert.equal(env.assistant.vocabulary('w1'), 'Bokken, Oleg');
+});
+
+test('summary uses the summary model and provider when one is set', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield 'local'; } };
+  const { assistant, transcript, prompts } = setup({ summarizer: { llm: local, model: 'gemma3:12b' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), 'local');
+  assert.equal(prompts.length, 0);
+  assert.equal(asked[0].model, 'gemma3:12b');
+});
+
+test('long transcripts are summarised in parts, then merged', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield `notes${asked.length}`; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: local, model: 'm', chunkChars: 200 } });
+  const at = Date.now();
+  for (let i = 0; i < 10; i++) transcript.add('w1', { userId: U1, name: 'Alice', text: `line ${i} ${'x'.repeat(40)}`, at: at + i });
+  const out = await assistant.summary('w1');
+  const parts = asked.slice(0, -1);
+  assert.ok(parts.length >= 3, `parts: ${parts.length}`);
+  for (const p of parts) assert.ok(p.volatile.length < 1200);
+  assert.match(parts[0].volatile, /line 0/);
+  assert.doesNotMatch(parts[0].volatile, /line 9/);
+  assert.match(parts.at(-1).volatile, /line 9/);
+  const merge = asked.at(-1);
+  for (let i = 1; i <= parts.length; i++) assert.ok(merge.volatile.includes(`notes${i}`));
+  assert.equal(merge.maxTokens, 8192);
+  assert.equal(out, `notes${asked.length}`);
+});
+
+test('a short transcript is summarised in one call even with chunking on', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield 'x'; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: local, model: 'm', chunkChars: 10000 } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  await assistant.summary('w1');
+  assert.equal(asked.length, 1);
+});
+
+test('summary output loses stray Markdown: bold, headings and star bullets', async () => {
+  const md = { provider: 'openai', async *ask() { yield '## Draft\n\n**Places:**\n*   the hut\n  * nested **bold** word\n- kept'; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), 'Draft\n\nPlaces:\n- the hut\n  - nested bold word\n- kept');
 });

@@ -208,8 +208,90 @@ async function* askAnthropic({ apiKey, fetch }, { system, stable, story, volatil
   }
 }
 
+// Any OpenAI-compatible chat server (Ollama, LM Studio, llama.cpp), streaming.
+async function* askOpenAi({ url, apiKey, fetch }, { system, stable, story, volatile, model, maxTokens = ASK_MAX_TOKENS, signal }) {
+  const headers = { 'content-type': 'application/json' };
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+  let res;
+  try {
+    res = await fetch(`${url}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        stream: true,
+        messages: [
+          { role: 'system', content: [system, stable, story].filter(Boolean).join('\n\n') },
+          { role: 'user', content: volatile },
+        ],
+      }),
+      signal,
+    });
+  } catch {
+    if (signal?.aborted) return;
+    throw new AssistantError(`Could not reach the local model server at ${url}. Is Ollama (or your server) running?`, 503);
+  }
+  if (res.status === 401 || res.status === 403) throw new AssistantError('The model server rejected the key. Check ASSISTANT_LLM_KEY.', 503);
+  if (res.status === 404) {
+    throw new AssistantError(`Model "${model}" is not on the model server. For Ollama run "ollama pull ${model}", or set the model name in .env.`, 503);
+  }
+  if (!res.ok) throw new AssistantError(`Model server error ${res.status}.`, 502);
+  if (!res.body) return;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const parse = (line) => {
+    if (!line.startsWith('data:')) return null;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return null;
+    let msg;
+    try { msg = JSON.parse(data); } catch { return null; }
+    if (msg?.error) throw new AssistantError('Model server error during the answer.', 502);
+    const text = msg?.choices?.[0]?.delta?.content;
+    return typeof text === 'string' && text ? text : null;
+  };
+  try {
+    for (;;) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch {
+        if (signal?.aborted) return;
+        throw new AssistantError('The model server stream was interrupted.', 502);
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const text = parse(buffer.slice(0, nl).replace(/\r$/, ''));
+        buffer = buffer.slice(nl + 1);
+        if (text) yield text;
+      }
+    }
+    const tail = parse(buffer.trim());
+    if (tail) yield tail;
+  } finally {
+    try { await reader.cancel(); } catch { /* already closed */ }
+  }
+}
+
+async function openAiHealth({ url, apiKey, fetch }) {
+  try {
+    const res = await fetch(`${url}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(5000) });
+    return res.ok ? { ok: true, detail: 'Model server reachable.' } : { ok: false, detail: `Model server answered ${res.status}.` };
+  } catch {
+    return { ok: false, detail: `Model server not reachable at ${url}.` };
+  }
+}
+
 export function createLlm(llmConfig = {}, { spawn = nodeSpawn, fetch = globalThis.fetch } = {}) {
-  const { provider, apiKey, claudePath = 'claude', claudeArgs = [] } = llmConfig;
+  const { provider, apiKey, url, claudePath = 'claude', claudeArgs = [] } = llmConfig;
+  if (provider === 'openai') {
+    const server = { url, apiKey, fetch };
+    return { provider, ask: (req) => askOpenAi(server, req), health: () => openAiHealth(server) };
+  }
   if (provider === 'anthropic') {
     return {
       provider,

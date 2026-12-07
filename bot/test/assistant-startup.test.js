@@ -62,5 +62,5 @@ test('startAssistant: success returns the assistant and logs the host', async ()
   });
   assert.equal(assistant, fake);
   assert.deepEqual(args, { env: ON, client: 'client', dataDir: 'data' });
-  assert.match(logs[0], /Live assistant on \(stt: 127\.0\.0\.1:8790, claude: claude-code\)/);
+  assert.match(logs[0], /Live assistant on \(stt: 127\.0\.0\.1:8790, llm: claude-code\)/);
 });

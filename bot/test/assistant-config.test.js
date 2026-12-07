@@ -70,3 +70,34 @@ test('assistant config: claude-code keeps aliases', () => {
 test('assistant config: malformed STT url throws', () => {
   assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_STT_URL: 'not a url' }), /ASSISTANT_STT_URL/);
 });
+
+test('assistant config: openai provider points at a local server by default', () => {
+  const c = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai' });
+  assert.equal(c.llm.provider, 'openai');
+  assert.equal(c.llm.url, 'http://127.0.0.1:11434/v1');
+  assert.equal(c.llm.fast, 'gemma3:12b');
+  assert.equal(c.llm.deep, 'gemma3:12b');
+  const d = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai', ASSISTANT_LLM_URL: 'http://box:1234/v1/', ASSISTANT_LLM_KEY: 'k', ASSISTANT_MODEL_DEEP: 'qwen3:14b' });
+  assert.equal(d.llm.url, 'http://box:1234/v1');
+  assert.equal(d.llm.apiKey, 'k');
+  assert.equal(d.llm.deep, 'qwen3:14b');
+  assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'openai', ASSISTANT_LLM_URL: 'nope' }), /ASSISTANT_LLM_URL/);
+});
+
+test('assistant config: no summary override by default', () => {
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on' }).summary, null);
+});
+
+test('assistant config: summary can use its own local model, chunked', () => {
+  const c = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_SUMMARY_LLM: 'openai', ASSISTANT_SUMMARY_MODEL: 'squire-gemma' });
+  assert.equal(c.llm.provider, 'claude-code');
+  assert.equal(c.summary.llm.provider, 'openai');
+  assert.equal(c.summary.llm.url, 'http://127.0.0.1:11434/v1');
+  assert.equal(c.summary.model, 'squire-gemma');
+  assert.equal(c.summary.chunkChars, 12000);
+  const d = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_SUMMARY_LLM: 'openai', ASSISTANT_SUMMARY_URL: 'http://lm:1/v1', ASSISTANT_SUMMARY_CHUNK_CHARS: '5000' });
+  assert.equal(d.summary.llm.url, 'http://lm:1/v1');
+  assert.equal(d.summary.model, 'gemma3:12b');
+  assert.equal(d.summary.chunkChars, 5000);
+  assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_SUMMARY_LLM: 'gpt' }), /ASSISTANT_SUMMARY_LLM/);
+});

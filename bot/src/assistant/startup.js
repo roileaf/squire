@@ -31,7 +31,8 @@ export async function startAssistant({
     const host = new URL(acfg.stt.url).host;
     const { createAssistantRuntime } = await load();
     const { assistant } = await createAssistantRuntime({ env, client, dataDir });
-    log(`[squire] Live assistant on (stt: ${host}, claude: ${acfg.llm.provider})`);
+    const summary = acfg.summary ? `, summary: ${acfg.summary.llm.provider} ${acfg.summary.model}` : '';
+    log(`[squire] Live assistant on (stt: ${host}, llm: ${acfg.llm.provider}${summary})`);
     return assistant;
   } catch (err) {
     disabled(warn, err);

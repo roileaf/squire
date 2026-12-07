@@ -72,12 +72,16 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 | `ASSISTANT_STT_URL` | Speech-to-text server, default `http://127.0.0.1:8790` |
 | `ASSISTANT_STT_KEY`, `ASSISTANT_STT_MODEL` | Optional, for a cloud transcriber |
 | `ASSISTANT_STT_LANGUAGE` | e.g. `he`, `en`; empty detects |
-| `ASSISTANT_LLM` | `claude-code` (default) or `anthropic` |
+| `ASSISTANT_LLM` | `claude-code` (default), `anthropic`, or `openai` (any OpenAI-compatible server such as Ollama) |
+| `ASSISTANT_LLM_URL`, `ASSISTANT_LLM_KEY` | For `openai`: server URL, default `http://127.0.0.1:11434/v1` (Ollama); key optional |
+| `ASSISTANT_SUMMARY_LLM`, `ASSISTANT_SUMMARY_MODEL` | Optional: write session summaries with another provider, e.g. `openai` + `squire-gemma`, so they cost no Claude tokens |
+| `ASSISTANT_SUMMARY_URL`, `ASSISTANT_SUMMARY_CHUNK_CHARS` | Summary server URL (default Ollama); long sessions are summarised in parts this many characters long (local default 12000), then merged |
 | `ANTHROPIC_API_KEY` | Required for `anthropic` |
 | `ASSISTANT_MODEL_FAST`, `ASSISTANT_MODEL_DEEP` | `claude-code`: default `haiku`, `sonnet`. `anthropic`: default `claude-haiku-5-5`, `claude-sonnet-5-5`; the aliases `haiku`, `sonnet` and `opus` are mapped to full API model ids |
 | `CLAUDE_PATH` | Claude Code executable, default `claude` (on Windows `claude.exe`, not a `.cmd` shim) |
 
 - **Local Whisper:** `bot/whisper` is an optional OpenAI-compatible transcriber on faster-whisper. See [`whisper/README.md`](whisper/README.md). It has no authentication, so keep it on localhost or a private network.
+- **Local summaries (Ollama):** install [Ollama](https://ollama.com), then from `bot/ollama` run `ollama pull gemma3:12b` and `ollama create squire-gemma -f squire-gemma.Modelfile` (Gemma 3 12B with a 16k context window, about 8 GB of VRAM; it fits next to local Whisper on a 16 GB card). Set `ASSISTANT_SUMMARY_LLM=openai` and `ASSISTANT_SUMMARY_MODEL=squire-gemma`. Ollama unloads the model after 5 idle minutes. Expect plainer prose than Claude.
 - **Claude Code** needs `claude setup-token` on this machine for unattended use. Each answer starts a fresh CLI, so expect 10-15 seconds; the Anthropic API gives first words in about 2-3 seconds.
 - **Privacy:** transcript text and Foundry context go to Anthropic; audio goes to the transcriber you choose. No audio is stored; the transcript stays in memory and is cleared when listening stops (or after the session summary returns, if you asked for one). The Assistant Notes journal is GM-only. Players can `/assistant optout`.
 - The bot listens in one voice channel at a time. It must be able to post in that voice channel's text chat (Send Messages, text chat in voice on): it announces listening there and refuses to listen if it can't.

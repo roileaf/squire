@@ -1,5 +1,5 @@
 import { AssistantError } from './llm.js';
-import { buildPrompt, summaryPrompt } from './prompt.js';
+import { buildPrompt, summaryPrompt, summaryPartPrompt, summaryMergePrompt } from './prompt.js';
 import { createVoiceReceiver } from './voice.js';
 
 const MIN_MS = 60_000;
@@ -40,6 +40,35 @@ function estimateTokens(prompt) {
   return Math.ceil(chars / 4);
 }
 const SUMMARY_MAX_TOKENS = 8192; // a whole session (up to 4 h) under five headings
+const PART_MAX_TOKENS = 2048;
+
+/** The summary is edited as plain text: drop Markdown bold and heading marks, turn star bullets into dashes. */
+function plainSummary(text) {
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/^#{1,6}[ \t]+/gm, '')
+    .replace(/^([ \t]*)\*[ \t]+/gm, '$1- ')
+    .trim();
+}
+
+/** Splits transcript lines into runs whose formatted text stays under maxChars (a longer single line gets its own run). */
+function chunkLines(lines, format, maxChars) {
+  const parts = [];
+  let current = [];
+  let size = 0;
+  for (const line of lines) {
+    const len = format([line]).length + 1;
+    if (current.length && size + len > maxChars) {
+      parts.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(line);
+    size += len;
+  }
+  if (current.length) parts.push(current);
+  return parts;
+}
 
 const warn = (err) => console.warn('[squire] assistant:', err?.message ?? 'error');
 
@@ -48,7 +77,7 @@ const consentNotice = (worldTitle) =>
 
 const humans = (channel) => [...(channel?.members?.values?.() ?? [])].filter((m) => !m.user?.bot);
 
-export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, now = Date.now }) {
+export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, summarizer, now = Date.now }) {
   let session = null; // { world, worldTitle, channel, connection, receiver, summaryPending }
 
   async function safe(fn) {
@@ -250,9 +279,19 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     const holder = session?.world === world ? session : null;
     if (holder) holder.summaryPending++;
     try {
-      let text = '';
-      for await (const chunk of llm.ask({ ...summaryPrompt(transcript.format(lines)), model: models.deep, maxTokens: SUMMARY_MAX_TOKENS })) text += chunk;
-      return text;
+      // A separate summary model (e.g. local) can take long transcripts in parts, then merge the notes.
+      const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = summarizer ?? {};
+      const run = async (prompt, maxTokens) => {
+        let text = '';
+        for await (const chunk of sLlm.ask({ ...prompt, model, maxTokens })) text += chunk;
+        return text;
+      };
+      const all = transcript.format(lines);
+      if (!(chunkChars > 0) || all.length <= chunkChars) return plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
+      const parts = chunkLines(lines, transcript.format, chunkChars);
+      const notes = [];
+      for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length), PART_MAX_TOKENS));
+      return plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
     } finally {
       if (holder) holder.summaryPending--;
       // Clear once nothing else is summarising and this session is over (compare sessions, not worlds).

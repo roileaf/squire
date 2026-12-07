@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT, QUICK, buildPrompt, summaryPrompt, answerLanguage } from '../src/assistant/prompt.js';
+import { SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT, QUICK, buildPrompt, summaryPrompt, summaryPartPrompt, summaryMergePrompt, answerLanguage } from '../src/assistant/prompt.js';
 
 const context = {
   world: { title: 'Kingmaker', system: 'pf2e' },
@@ -175,4 +175,19 @@ test('buildPrompt ends with an explicit answer-language line', () => {
 test('summary is told to write in the table talk language', () => {
   const p = summaryPrompt('[10:00:00] Roi - DM: נכנסים לבקתה של בוקן');
   assert.match(p.volatile, /Write your entire answer in Hebrew\.$/);
+});
+
+test('summaryPartPrompt asks for notes on one numbered part of the session', () => {
+  const p = summaryPartPrompt('[10:00:00] Ann: we met Bokken', 2, 5);
+  assert.equal(p.system, SUMMARY_SYSTEM_PROMPT);
+  assert.match(p.volatile, /part 2 of 5/i);
+  assert.ok(p.volatile.includes('we met Bokken'));
+});
+
+test('summaryMergePrompt merges part notes into the five-heading draft', () => {
+  const p = summaryMergePrompt(['NOTES-A', 'NOTES-B'], 'שלום מה נשמע');
+  assert.ok(p.volatile.includes('NOTES-A') && p.volatile.includes('NOTES-B'));
+  assert.match(p.volatile, /Open threads/);
+  assert.match(p.volatile, /draft/i);
+  assert.match(p.volatile, /Hebrew/);
 });

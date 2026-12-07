@@ -259,3 +259,49 @@ test('a prompt-too-long failure is not reported as a sign-in problem', async () 
     return true;
   });
 });
+
+test('openai-compatible: streams chat completion deltas to the local server', async () => {
+  const chunk = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+  const second = chunk('lo');
+  let seen;
+  const fakeFetch = async (url, init) => {
+    seen = { url, init };
+    return sseResponse([chunk('Hel'), second.slice(0, 20), second.slice(20), 'data: [DONE]\n\n']);
+  };
+  const llm = createLlm({ provider: 'openai', url: 'http://127.0.0.1:11434/v1' }, { fetch: fakeFetch });
+  const out = await collect(llm.ask({ ...prompt, story: 'STORY', model: 'gemma3:12b', maxTokens: 999 }));
+  assert.deepEqual(out, ['Hel', 'lo']);
+  assert.equal(seen.url, 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(seen.init.headers.authorization, undefined);
+  const body = JSON.parse(seen.init.body);
+  assert.equal(body.model, 'gemma3:12b');
+  assert.equal(body.stream, true);
+  assert.equal(body.max_tokens, 999);
+  assert.deepEqual(body.messages, [
+    { role: 'system', content: 'SYS\n\nSTABLE\n\nSTORY' },
+    { role: 'user', content: 'VOLATILE' },
+  ]);
+});
+
+test('openai-compatible: sends a bearer key when set', async () => {
+  let headers;
+  const llm = createLlm({ provider: 'openai', url: 'http://x/v1', apiKey: 'sk' }, { fetch: async (_u, init) => { headers = init.headers; return sseResponse([]); } });
+  await collect(llm.ask(prompt));
+  assert.equal(headers.authorization, 'Bearer sk');
+});
+
+test('openai-compatible: unreachable server and missing model name the fix', async () => {
+  const down = createLlm({ provider: 'openai', url: 'http://127.0.0.1:11434/v1' }, { fetch: async () => { throw new TypeError('fetch failed'); } });
+  await assert.rejects(collect(down.ask(prompt)), (e) => e instanceof AssistantError && e.status === 503 && /127\.0\.0\.1:11434/.test(e.message));
+  const missing = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async () => new Response('{}', { status: 404 }) });
+  await assert.rejects(collect(missing.ask({ ...prompt, model: 'gemma3:12b' })), (e) => e.status === 503 && /gemma3:12b/.test(e.message) && /ollama pull/.test(e.message));
+  const other = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async () => new Response('{}', { status: 500 }) });
+  await assert.rejects(collect(other.ask(prompt)), (e) => e.status === 502 && /500/.test(e.message));
+});
+
+test('openai-compatible: health lists the server models', async () => {
+  const ok = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async (url) => (url === 'http://x/v1/models' ? new Response('{"data":[]}') : new Response('', { status: 404 })) });
+  assert.equal((await ok.health()).ok, true);
+  const down = createLlm({ provider: 'openai', url: 'http://x/v1' }, { fetch: async () => { throw new Error('down'); } });
+  assert.equal((await down.health()).ok, false);
+});
