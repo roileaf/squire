@@ -1,6 +1,7 @@
 import { AssistantError } from './llm.js';
 import { buildPrompt, summaryPrompt, summaryPartPrompt, summaryMergePrompt } from './prompt.js';
 import { createVoiceReceiver } from './voice.js';
+import { stripChatter } from './chatter.js';
 
 const MIN_MS = 60_000;
 const FAST_WINDOW_MS = 10 * MIN_MS;
@@ -312,8 +313,11 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
   }
 
   async function summary(world, { local = true } = {}) {
-    const lines = transcript.lines(world);
-    if (!lines.length) throw new AssistantError('Nothing was transcribed yet.', 400);
+    const heard = transcript.lines(world);
+    if (!heard.length) throw new AssistantError('Nothing was transcribed yet.', 400);
+    // Dice, turns and snack talk stay out of the summary (copies; the transcript keeps them). All chatter: use it as is.
+    const story = heard.map((l) => ({ ...l, text: stripChatter(l.text) })).filter((l) => l.text);
+    const lines = story.length ? story : heard;
     const holder = session?.world === world ? session : null;
     if (holder) holder.summaryPending++;
     let done = false;

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Update the bot.
+
+- Live assistant: session summaries leave out table chatter before the model reads the transcript: dice and bare numbers, hits and hit points, whose turn it is, the character sheet and tokens, snack offers and bare "okay". Story lines stay, and the transcript itself is untouched. Long sessions are summarised much faster (a 4-hour test session: 36 → 16 minutes on a local model) and with fewer mistakes.
+
 ## 1.1.4
 
 Update the Foundry module and the bot.

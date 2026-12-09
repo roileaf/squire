@@ -224,6 +224,11 @@ test('summaries leave out table chatter', () => {
   assert.match(SUMMARY_SYSTEM_PROMPT, /dice/i);
 });
 
+test('the summary prompt treats passing remarks as talk, not events', () => {
+  assert.match(SUMMARY_SYSTEM_PROMPT, /passing remark/i);
+  assert.match(SUMMARY_SYSTEM_PROMPT, /not an event/i);
+});
+
 test('the English condition-line examples are marked as shapes to translate', () => {
   assert.match(SYSTEM_PROMPT, /translate them/i);
   assert.match(SYSTEM_PROMPT, /אם הם לוחצים:/);

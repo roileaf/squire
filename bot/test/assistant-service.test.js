@@ -596,6 +596,32 @@ test('long transcripts are summarised in parts, then merged', async () => {
   assert.equal(out, `notes${asked.length}`);
 });
 
+test('table chatter is left out of the summary, and the transcript itself is untouched', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield 'x'; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: local, model: 'm' } });
+  const at = Date.now();
+  transcript.add('w1', { userId: U1, name: 'GM', text: 'Bokken asks for blue flowers from the swamp.', at });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'Whose turn is it? Anyone want pizza?', at: at + 1 });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'I rolled 18. We agree to help Bokken.', at: at + 2 });
+  const stored = transcript.lines('w1');
+  await assistant.summary('w1');
+  const sent = asked[0].volatile;
+  assert.match(sent, /blue flowers/);
+  assert.match(sent, /We agree to help Bokken/);
+  assert.doesNotMatch(sent, /pizza|Whose turn|rolled 18/);
+  assert.equal(stored[1].text, 'Whose turn is it? Anyone want pizza?');
+});
+
+test('a transcript that is all chatter is still summarised as it is', async () => {
+  const asked = [];
+  const local = { provider: 'openai', async *ask(args) { asked.push(args); yield 'x'; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: local, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'Anyone want pizza?', at: Date.now() });
+  await assistant.summary('w1');
+  assert.match(asked[0].volatile, /pizza/);
+});
+
 test('a short transcript is summarised in one call even with chunking on', async () => {
   const asked = [];
   const local = { provider: 'openai', async *ask(args) { asked.push(args); yield 'x'; } };
