@@ -256,16 +256,37 @@ test('late joiner gets a mention notice', async () => {
   assert.equal(sent.length, 1);
 });
 
-test('stop clears transcript and presence; summary before stop keeps it until returned', async () => {
-  const { assistant, transcript, presence, connections, gate } = setup();
+test('stop keeps the transcript for a recess; listening again carries on from it', async () => {
+  const { assistant, transcript, presence, connections } = setup();
   await assistant.listen(listenArgs());
-  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'before the break', at: Date.now() });
   await assistant.stop('w1');
   assert.equal(connections[0].destroyed, true);
   assert.deepEqual(presence.at(-1), { activities: [] });
-  assert.equal(transcript.lines('w1').length, 0);
   assert.equal(assistant.status('w1').listening, false);
+  assert.deepEqual(transcript.lines('w1').map((l) => l.text), ['before the break']);
+  // The Foundry window still shows what was heard during the break.
+  assert.equal(assistant.status('w1').lines.length, 1);
+  assert.match(assistant.status('w1').lines[0], /before the break/);
+  assert.deepEqual(assistant.status('w2').lines, []);
 
+  await assistant.listen(listenArgs());
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'after the break', at: Date.now() });
+  assert.deepEqual(transcript.lines('w1').map((l) => l.text), ['before the break', 'after the break']);
+});
+
+test('stop after a finished summary (End session, then save) clears the transcript', async () => {
+  const { assistant, transcript } = setup();
+  await assistant.listen(listenArgs());
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  await assistant.summary('w1');
+  assert.equal(transcript.lines('w1').length, 1);
+  await assistant.stop('w1');
+  assert.equal(transcript.lines('w1').length, 0);
+});
+
+test('summary before stop keeps the transcript until it returns', async () => {
+  const { assistant, transcript, gate } = setup();
   // summary requested, then stop while it runs
   await assistant.listen(listenArgs());
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'b', at: Date.now() });

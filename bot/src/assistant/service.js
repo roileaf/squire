@@ -258,7 +258,9 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     session = null;
     await close(current);
     await setPresence({ activities: [] });
-    if (!current.summaryPending) transcript.clear(world);
+    // A plain stop is a recess: the transcript stays (it still expires by age) so listening again
+    // carries on. A stop after a finished summary (End session, then save) ends the session.
+    if (current.summarised && !current.summaryPending) transcript.clear(world);
   }
 
   function status(world) {
@@ -272,7 +274,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       llm: { provider: llm.provider },
       // Separate (usually local) models the GM can switch off per world in the Foundry window.
       local: { summary: summarizer?.model ?? null, fast: fastLlm?.model ?? null },
-      lines: mine ? transcript.lines(world).slice(-STATUS_LINES).map((l) => transcript.format([l])) : [],
+      // This world's lines, listening or not (a recess keeps them, so the window still shows them).
+      lines: transcript.lines(world).slice(-STATUS_LINES).map((l) => transcript.format([l])),
     };
   }
 
@@ -351,6 +354,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       return text;
     } finally {
       if (holder) holder.summaryPending--;
+      if (done && holder) holder.summarised = true;
       // Clear once nothing else is summarising and this session is over (compare sessions, not worlds).
       // A failed summary keeps the transcript (it still expires by age) so the GM can retry.
       const over = holder ? session !== holder : session?.world !== world;

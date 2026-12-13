@@ -5,6 +5,7 @@
 Update the bot.
 
 - Live assistant: session summaries leave out table chatter before the model reads the transcript: dice and bare numbers, hits and hit points, whose turn it is, the character sheet and tokens, snack offers and bare "okay". Story lines stay, and the transcript itself is untouched. Long sessions are summarised much faster (a 4-hour test session: 36 → 16 minutes on a local model) and with fewer mistakes.
+- Live assistant: stopping listening for a break keeps the transcript, so listening again carries on and the summary covers the whole session. The assistant window still shows it during the break. It is cleared when you save the session summary, press Clear, or after 6 hours.
 
 ## 1.1.4
 
