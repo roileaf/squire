@@ -2,8 +2,10 @@ import { MODULE_ID, getSetting, isPrimaryGM } from './settings.js';
 import { botRequest, notifyOnce } from './api.js';
 import { getAdapter } from './adapters/index.js';
 import { sceneData, backgroundKey, actorSpeed, hashString } from './lib/map-scene.js';
+import { mapRelevantUpdate, mapRelevantActorUpdate, debounceDelay } from './lib/map-changes.js';
 
 const DEBOUNCE_MS = 3_000;
+const MAX_WAIT_MS = 15_000;
 const BG_MAX_SIDE = 2400;
 const TOKEN_PX = 96;
 const IMAGE_BATCH_CHARS = 3_000_000;
@@ -135,6 +137,30 @@ const FOG_MAX_SIDE = 1024;
  */
 async function partyFog(scene) {
   if (!scene.tokenVision || !scene.fog?.mode) return null;
+  // Loading each player's fog is a server round trip per player. Foundry doesn't broadcast players' fog
+  // saves to the GM, so no hook says when it changed: reuse the result for FOG_TTL_MS instead, which
+  // keeps a busy combat (a sync every few seconds) from reloading everyone's fog each time.
+  const now = Date.now();
+  let cached = fogCache.get(scene.id);
+  if (!cached || now - cached.at > FOG_TTL_MS) {
+    cached = { at: now, result: loadPartyFog(scene) };
+    fogCache.set(scene.id, cached);
+    const entry = cached;
+    entry.result.catch(() => fogCache.get(scene.id) === entry && fogCache.delete(scene.id));
+  }
+  return cached.result;
+}
+
+const FOG_TTL_MS = 60_000;
+/** sceneId → { at, result: Promise of loadPartyFog's result }. */
+const fogCache = new Map();
+
+function forgetFog(sceneId = null) {
+  if (sceneId) fogCache.delete(sceneId);
+  else fogCache.clear();
+}
+
+async function loadPartyFog(scene) {
   const docs = [];
   for (const p of linkedPlayers()) {
     try {
@@ -264,14 +290,17 @@ let timer = null;
 let running = false;
 let queued = new Set();
 let queuedAll = false;
+let firstQueuedAt = null;
 
-/** Debounced sync of one scene (id) or all of them (no id). */
+/** Debounced sync of one scene (id) or all of them (no id); never later than MAX_WAIT_MS after the first change. */
 function scheduleMapSync(sceneId = null) {
   if (!isPrimaryGM() || !getSetting('mapSync') || !getSetting('botUrl')) return;
   if (sceneId) queued.add(sceneId);
   else queuedAll = true;
+  const now = Date.now();
+  firstQueuedAt ??= now;
   clearTimeout(timer);
-  timer = setTimeout(run, DEBOUNCE_MS);
+  timer = setTimeout(run, debounceDelay(now, firstQueuedAt, DEBOUNCE_MS, MAX_WAIT_MS));
 }
 
 async function run() {
@@ -280,6 +309,7 @@ async function run() {
     return;
   }
   running = true;
+  firstQueuedAt = null;
   const ids = queuedAll ? null : queued;
   queued = new Set();
   queuedAll = false;
@@ -297,19 +327,33 @@ const isShared = (scene) => !!scene && (scene.active || scene.navigation);
 
 export function initMapSync() {
   for (const type of ['Token', 'Wall', 'Tile', 'AmbientLight']) {
-    for (const op of ['create', 'update', 'delete']) Hooks.on(`${op}${type}`, (doc) => isShared(doc?.parent) && scheduleMapSync(doc.parent.id));
+    for (const op of ['create', 'delete']) Hooks.on(`${op}${type}`, (doc) => isShared(doc?.parent) && scheduleMapSync(doc.parent.id));
+    // Only changes the map shows: other modules' flag writes, elevation or unlinked HP don't re-send the scene.
+    Hooks.on(`update${type}`, (doc, changes) => isShared(doc?.parent) && mapRelevantUpdate(type, changes) && scheduleMapSync(doc.parent.id));
   }
   Hooks.on('updateScene', (scene, changes) => {
     if ('active' in changes || 'navigation' in changes || 'grid' in changes) scheduleMapSync();
-    // Darkness, global light, token vision and fog changes go through the else branch.
-    else if (isShared(scene)) scheduleMapSync(scene.id);
+    // Darkness, global light, token vision, fog and background changes; scene flag writes are skipped.
+    else if (isShared(scene) && mapRelevantUpdate('Scene', changes)) scheduleMapSync(scene.id);
   });
   Hooks.on('createScene', (scene) => isShared(scene) && scheduleMapSync());
-  Hooks.on('deleteScene', () => scheduleMapSync());
-  // Players' explored areas: send them again when a player's fog of war is saved.
-  Hooks.on('updateFogExploration', (doc) => isShared(game.scenes.get(doc.scene?.id ?? doc.scene)) && scheduleMapSync(doc.scene?.id ?? doc.scene));
-  Hooks.on('createFogExploration', (doc) => isShared(game.scenes.get(doc.scene?.id ?? doc.scene)) && scheduleMapSync(doc.scene?.id ?? doc.scene));
-  // Who owns a token decides who may move it from Discord.
-  Hooks.on('updateActor', (actor, changes) => 'ownership' in changes && scheduleMapSync());
+  Hooks.on('deleteScene', (scene) => {
+    forgetFog(scene?.id);
+    scheduleMapSync();
+  });
+  // Players' explored areas: send them again when a player's fog of war is saved or reset (these reach
+  // the GM for shared fog and resets; other fog saves are picked up by the fog cache's expiry).
+  const fogScene = (doc) => doc?.scene?.id ?? doc?.scene;
+  for (const op of ['create', 'update', 'delete']) {
+    Hooks.on(`${op}FogExploration`, (doc) => {
+      const id = fogScene(doc);
+      forgetFog(id);
+      if (isShared(game.scenes.get(id))) scheduleMapSync(id);
+    });
+  }
+  // A changed player link changes whose fog is drawn.
+  Hooks.on('updateSetting', (setting) => setting?.key === `${MODULE_ID}.mappings` && forgetFog());
+  // Who owns a token decides who may move it from Discord; the actor's speed is shown on the map.
+  Hooks.on('updateActor', (actor, changes) => mapRelevantActorUpdate(changes) && scheduleMapSync());
   scheduleMapSync();
 }
