@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.7
+
+Update the Foundry module (the bot is unchanged).
+
+- Map sync: a scene is sent to the bot again only when something the Discord map shows changed (tokens moving, art, vision, lights, doors, walls, tiles, darkness, fog or background). Other modules' flag writes, elevation, sort order and HP changes on unlinked tokens no longer re-send the whole scene.
+- Map sync: players' explored areas are loaded at most once a minute per scene instead of on every sync, so the map's fog can lag by up to a minute. Resetting fog or changing the player links refreshes it at once.
+- Map sync: a token's speed change now updates the map, and a steady stream of changes can no longer hold the sync off: it goes out at most 15 seconds after the first change.
+
 ## 1.1.6
 
 Update the Foundry module and the bot.
