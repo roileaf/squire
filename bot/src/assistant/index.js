@@ -1,7 +1,7 @@
 import { loadAssistantConfig } from './config.js';
 import { createTranscriber } from './stt.js';
 import { createLlm } from './llm.js';
-import { createTranscript } from './transcript.js';
+import { openTranscript } from './transcript.js';
 import { createOptOutStore } from './optout.js';
 import { createAssistant } from './service.js';
 
@@ -27,7 +27,8 @@ export async function createAssistantRuntime({ env, client, dataDir }) {
     makeDecoder,
     transcriber: createTranscriber(cfg.stt),
     llm: createLlm(cfg.llm),
-    transcript: createTranscript(),
+    // Saved in the bot's data dir so a restart or a failed summary loses nothing (see transcript.js).
+    transcript: await openTranscript({ dataDir }),
     optOut: await createOptOutStore(dataDir),
     models: { fast: cfg.llm.fast, deep: cfg.llm.deep },
     fastLlm: cfg.fast ? { llm: createLlm(cfg.fast.llm), model: cfg.fast.model } : undefined,

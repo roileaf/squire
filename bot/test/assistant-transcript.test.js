@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTranscript } from '../src/assistant/transcript.js';
+import { createTranscript, openTranscript } from '../src/assistant/transcript.js';
 import { createOptOutStore } from '../src/assistant/optout.js';
 
 const H = 3600_000;
+const D = 24 * H;
 const U1 = '111111111111111111';
 const U2 = '222222222222222222';
 
@@ -17,16 +18,89 @@ test('lines are kept per world', () => {
   assert.deepEqual(t.lines('B'), []);
 });
 
-test('old lines are pruned on the next add', () => {
+test('a long session keeps its start; a world goes 7 days after its newest line', () => {
   let now = 0;
   const t = createTranscript({ now: () => now });
   t.add('A', { userId: U1, name: 'Ann', text: 'old', at: 0 });
-  now = 5 * H;
-  t.add('A', { userId: U1, name: 'Ann', text: 'mid', at: now });
-  assert.deepEqual(t.lines('A').map((l) => l.text), ['old', 'mid'], 'a 5-hour session keeps its start');
-  now = 7 * H;
+  now = 10 * H;
   t.add('A', { userId: U1, name: 'Ann', text: 'new', at: now });
-  assert.deepEqual(t.lines('A').map((l) => l.text), ['mid', 'new']);
+  assert.deepEqual(t.lines('A').map((l) => l.text), ['old', 'new'], 'a 10-hour session keeps its start');
+  now = 10 * H + 7 * D - 1;
+  assert.equal(t.lines('A').length, 2, 'still there just under 7 days after the newest line');
+  now = 10 * H + 7 * D + 1;
+  assert.deepEqual(t.lines('A'), []);
+});
+
+/** A fresh temp data dir per test. */
+const tempDir = () => fs.mkdtemp(path.join(os.tmpdir(), 'dr-transcript-'));
+const fileOf = (dir) => path.join(dir, 'assistant-transcripts.json');
+
+test('lines are saved to disk and come back after a restart', async () => {
+  const dir = await tempDir();
+  const a = await openTranscript({ dataDir: dir, now: () => 2000 });
+  a.add('w1', { userId: U1, name: 'Ann', text: 'one', at: 1000 });
+  a.add('w1', { userId: U2, name: 'Bob', text: 'two', at: 2000 });
+  await a.flush();
+  const b = await openTranscript({ dataDir: dir, now: () => 3000 });
+  assert.deepEqual(b.lines('w1').map((l) => [l.userId, l.name, l.text, l.at]), [[U1, 'Ann', 'one', 1000], [U2, 'Bob', 'two', 2000]]);
+  assert.deepEqual((await fs.readdir(dir)).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('adds are written after a short pause, not on every line', async () => {
+  const dir = await tempDir();
+  const t = await openTranscript({ dataDir: dir, now: () => 1000, debounceMs: 30 });
+  t.add('w1', { userId: U1, name: 'Ann', text: 'one', at: 1000 });
+  await assert.rejects(fs.readFile(fileOf(dir), 'utf8'), { code: 'ENOENT' });
+  await new Promise((r) => setTimeout(r, 80));
+  await t.flush();
+  assert.deepEqual(JSON.parse(await fs.readFile(fileOf(dir), 'utf8')).w1.map((l) => l.text), ['one']);
+});
+
+test('a world whose newest line is older than 7 days is dropped on load', async () => {
+  const dir = await tempDir();
+  const now = 100 * D;
+  await fs.writeFile(fileOf(dir), JSON.stringify({
+    old: [{ userId: U1, name: 'Ann', text: 'stale', at: now - 8 * D }],
+    fresh: [{ userId: U1, name: 'Ann', text: 'early', at: now - 9 * D }, { userId: U1, name: 'Ann', text: 'late', at: now - D }],
+  }));
+  const t = await openTranscript({ dataDir: dir, now: () => now });
+  assert.deepEqual(t.lines('old'), []);
+  assert.deepEqual(t.lines('fresh').map((l) => l.text), ['early', 'late']);
+  await t.flush();
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(fileOf(dir), 'utf8'))), ['fresh']);
+});
+
+test('clear and opt-out removal reach the file at once', async () => {
+  const dir = await tempDir();
+  const t = await openTranscript({ dataDir: dir, now: () => 1000, debounceMs: 60_000 });
+  t.add('w1', { userId: U1, name: 'Ann', text: 'a', at: 1000 });
+  t.add('w2', { userId: U1, name: 'Ann', text: 'b', at: 1000 });
+  t.add('w2', { userId: U2, name: 'Bob', text: 'c', at: 1000 });
+  t.clear('w1');
+  assert.equal(t.removeUser(U1), 1);
+  await t.flush();
+  const saved = JSON.parse(await fs.readFile(fileOf(dir), 'utf8'));
+  assert.deepEqual(Object.keys(saved), ['w2']);
+  assert.deepEqual(saved.w2.map((l) => l.text), ['c']);
+});
+
+test('a corrupt transcript file is moved aside and the store starts empty', async () => {
+  const dir = await tempDir();
+  await fs.writeFile(fileOf(dir), '{not json');
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a.join(' '));
+  let t;
+  try {
+    t = await openTranscript({ dataDir: dir });
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(t.lines('w1'), []);
+  assert.equal(warns.length, 1);
+  assert.match(warns[0], /assistant-transcripts\.json/);
+  const files = await fs.readdir(dir);
+  assert.equal(files.filter((f) => f.startsWith('assistant-transcripts.json.corrupt-')).length, 1);
 });
 
 test('sinceMs filters', () => {
