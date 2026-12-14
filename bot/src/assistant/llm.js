@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from 'node:child_process';
+import { localFetch } from './local-fetch.js';
 
 export class AssistantError extends Error {
   constructor(message, status = 502) {
@@ -306,22 +307,24 @@ async function* askOpenAi({ url, apiKey, fetch, temperature, think }, { system, 
 async function openAiHealth({ url, apiKey, fetch }) {
   try {
     const res = await fetch(`${url}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(5000) });
+    try { await res.body?.cancel?.(); } catch { /* nothing to free */ }
     return res.ok ? { ok: true, detail: 'Model server reachable.' } : { ok: false, detail: `Model server answered ${res.status}.` };
   } catch {
     return { ok: false, detail: `Model server not reachable at ${url}.` };
   }
 }
 
-export function createLlm(llmConfig = {}, { spawn = nodeSpawn, fetch = globalThis.fetch } = {}) {
+export function createLlm(llmConfig = {}, { spawn = nodeSpawn, fetch } = {}) {
   const { provider, apiKey, url, claudePath = 'claude', claudeArgs = [] } = llmConfig;
   if (provider === 'openai') {
-    const server = { url, apiKey, fetch, temperature: llmConfig.temperature, think: llmConfig.think };
+    // A local model can take minutes before its first word (long summaries); the built-in fetch gives up at 5.
+    const server = { url, apiKey, fetch: fetch ?? localFetch, temperature: llmConfig.temperature, think: llmConfig.think };
     return { provider, ask: (req) => withoutThinking(askOpenAi(server, req)), health: () => openAiHealth(server) };
   }
   if (provider === 'anthropic') {
     return {
       provider,
-      ask: (req) => askAnthropic({ apiKey, fetch }, req),
+      ask: (req) => askAnthropic({ apiKey, fetch: fetch ?? globalThis.fetch }, req),
       health: async () => (apiKey ? { ok: true, detail: 'API key configured.' } : { ok: false, detail: 'ANTHROPIC_API_KEY is not set.' }),
     };
   }

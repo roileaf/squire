@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Update the bot.
+
+- Live assistant: a long session summary on a local model no longer fails after 5 minutes. On a busy PC (the game running beside it) the model can take longer than that to read the transcript before its first word; the bot now waits for it.
+
 ## 1.1.5
 
 Update the bot.
