@@ -782,3 +782,11 @@ test('summary output loses Hebrew vowel marks but keeps maqaf and letters', asyn
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
   assert.equal(await assistant.summary('w1'), 'דיוח קצר על בית־הספר');
 });
+
+test('flush writes the saved transcript (the bot calls it before shutting down)', async () => {
+  const { assistant, transcript } = setup();
+  let flushed = 0;
+  transcript.flush = async () => { flushed++; };
+  await assistant.flush();
+  assert.equal(flushed, 1);
+});

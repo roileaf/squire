@@ -68,6 +68,8 @@ client.once(Events.ClientReady, (c) => console.log(`[squire] Logged in to Discor
 await client.login(config.discordToken);
 
 const shutdown = async () => {
+  // The last few seconds of transcript are still waiting to be written.
+  await assistant?.flush?.().catch(() => {});
   await client.destroy();
   await app.close();
   process.exit(0);

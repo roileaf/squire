@@ -78,7 +78,8 @@ test('clear and opt-out removal reach the file at once', async () => {
   t.add('w2', { userId: U2, name: 'Bob', text: 'c', at: 1000 });
   t.clear('w1');
   assert.equal(t.removeUser(U1), 1);
-  await t.flush();
+  // No flush: the debounce is a minute, so only an immediate write can have put this on disk.
+  await new Promise((r) => setTimeout(r, 100));
   const saved = JSON.parse(await fs.readFile(fileOf(dir), 'utf8'));
   assert.deepEqual(Object.keys(saved), ['w2']);
   assert.deepEqual(saved.w2.map((l) => l.text), ['c']);

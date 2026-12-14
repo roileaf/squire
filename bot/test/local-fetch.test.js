@@ -58,6 +58,25 @@ test('localFetch rejects when the server is not there, and when the signal abort
   await assert.rejects(localFetch(`${url}/gone`));
 });
 
+test('localFetch gives up on a server that goes silent for longer than its timeout', async () => {
+  const srv = await serve(() => { /* accepts, never answers */ });
+  try {
+    await assert.rejects(localFetch(`${srv.url}/stuck`, { timeoutMs: 50 }), { code: 'MODEL_TIMEOUT' });
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a model server that never answers ends the ask with a clear error, not a hang', async () => {
+  const srv = await serve(() => { /* accepts, never answers */ });
+  try {
+    const llm = createLlm({ provider: 'openai', url: srv.url }, { fetch: (url, opts) => localFetch(url, { ...opts, timeoutMs: 50 }) });
+    await assert.rejects(async () => { for await (const _ of llm.ask({ system: 's', volatile: 'v', model: 'm' })) { /* none */ } }, /did not answer/);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('a local model server is asked without the built-in fetch (its 5-minute wait for a reply cut long summaries off)', async () => {
   const srv = await serve((req, res) => {
     req.resume();

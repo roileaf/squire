@@ -255,8 +255,9 @@ async function* askOpenAi({ url, apiKey, fetch, temperature, think }, { system, 
       }),
       signal,
     });
-  } catch {
+  } catch (err) {
     if (signal?.aborted) return;
+    if (err?.code === 'MODEL_TIMEOUT') throw new AssistantError('The local model server did not answer for 30 minutes. Restart Ollama (or your server) and try again.', 504);
     throw new AssistantError(`Could not reach the local model server at ${url}. Is Ollama (or your server) running?`, 503);
   }
   if (res.status === 401 || res.status === 403) throw new AssistantError('The model server rejected the key. Check ASSISTANT_LLM_KEY.', 503);

@@ -376,5 +376,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     return session && session.world === world ? session.prompt : '';
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, summary, onVoiceStateUpdate, onCommand };
+  /** Writes the saved transcript now (called before the bot shuts down). */
+  async function flush() {
+    await transcript.flush?.();
+  }
+
+  return { channels, listen, stop, clear, vocabulary, status, ask, summary, onVoiceStateUpdate, onCommand, flush };
 }
