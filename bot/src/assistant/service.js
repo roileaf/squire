@@ -105,12 +105,12 @@ function chunkLines(lines, format, maxChars) {
 const warn = (err) => console.warn('[squire] assistant:', err?.message ?? 'error');
 
 const consentNotice = (worldTitle) =>
-  `🎙️ **Squire is listening** for the GM's assistant in this voice channel (started for *${worldTitle}*). Speech is turned into text for the GM only; no audio is recorded and the text is deleted when the session ends. Don't want to be transcribed? Use \`/assistant optout\`.`;
+  `🎙️ **Squire is listening** for the GM's assistant in this voice channel (started for *${worldTitle}*). Speech is turned into text for the GM only; no audio is recorded, and the text is kept on the GM's computer until the session summary is saved (at most 7 days). Don't want to be transcribed? Use \`/assistant optout\`.`;
 
 const humans = (channel) => [...(channel?.members?.values?.() ?? [])].filter((m) => !m.user?.bot);
 
 export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, summarizer, fastLlm, now = Date.now }) {
-  let session = null; // { world, worldTitle, channel, connection, receiver, summaryPending }
+  let session = null; // { world, worldTitle, channel, connection, receiver }
 
   async function safe(fn) {
     try {
@@ -169,7 +169,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     }
     if (session) await stop(world);
     // Claim the single session slot before any await so overlapping calls see it.
-    const current = { world, worldTitle, pending: true, closed: false, channel: null, connection: null, receiver: null, summaryPending: 0, prompt: vocabularyPrompt(vocabulary) };
+    const current = { world, worldTitle, pending: true, closed: false, channel: null, connection: null, receiver: null, prompt: vocabularyPrompt(vocabulary) };
     session = current;
     try {
       return await join(current, channelId);
@@ -258,9 +258,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     session = null;
     await close(current);
     await setPresence({ activities: [] });
-    // A plain stop is a recess: the transcript stays (it still expires by age) so listening again
-    // carries on. A stop after a finished summary (End session, then save) ends the session.
-    if (current.summarised && !current.summaryPending) transcript.clear(world);
+    // The transcript stays (a recess, or a summary still to write); saving the summary or New session clears it.
   }
 
   function status(world) {
@@ -321,45 +319,30 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     // Dice, turns and snack talk stay out of the summary (copies; the transcript keeps them). All chatter: use it as is.
     const story = heard.map((l) => ({ ...l, text: stripChatter(l.text) })).filter((l) => l.text);
     const lines = story.length ? story : heard;
-    const holder = session?.world === world ? session : null;
-    if (holder) holder.summaryPending++;
-    let done = false;
-    try {
-      // A separate summary model (e.g. local) can take long transcripts in parts, then merge the notes.
-      const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = (local && summarizer) || {};
-      const run = async (prompt, maxTokens) => {
-        let text = '';
-        for await (const chunk of sLlm.ask({ ...prompt, model, maxTokens })) text += chunk;
-        return text;
-      };
-      const all = transcript.format(lines);
-      if (!(chunkChars > 0) || all.length <= chunkChars) {
-        const text = plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
-        done = true;
-        return text;
-      }
-      const parts = chunkLines(lines, transcript.format, chunkChars);
-      let notes = [];
-      for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length), PART_MAX_TOKENS));
-      // Too many notes for one merge (a 3-4 hour session): merge neighbours in rounds until they fit.
-      while (notes.length > 2 && notes.join('\n\n').length > chunkChars) {
-        const merged = [];
-        for (const group of groupNotes(notes, chunkChars)) {
-          merged.push(group.length === 1 ? group[0] : await run(summaryMergePrompt(group, all, { final: false }), PART_MAX_TOKENS));
-        }
-        notes = merged;
-      }
-      const text = plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
-      done = true;
+    // The transcript is never cleared here: a failed or unsaved summary can be written again.
+    // A separate summary model (e.g. local) can take long transcripts in parts, then merge the notes.
+    const { llm: sLlm = llm, model = models.deep, chunkChars = 0 } = (local && summarizer) || {};
+    const run = async (prompt, maxTokens) => {
+      let text = '';
+      for await (const chunk of sLlm.ask({ ...prompt, model, maxTokens })) text += chunk;
       return text;
-    } finally {
-      if (holder) holder.summaryPending--;
-      if (done && holder) holder.summarised = true;
-      // Clear once nothing else is summarising and this session is over (compare sessions, not worlds).
-      // A failed summary keeps the transcript (it still expires by age) so the GM can retry.
-      const over = holder ? session !== holder : session?.world !== world;
-      if (done && over && !(holder?.summaryPending > 0)) transcript.clear(world);
+    };
+    const all = transcript.format(lines);
+    if (!(chunkChars > 0) || all.length <= chunkChars) {
+      return plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
     }
+    const parts = chunkLines(lines, transcript.format, chunkChars);
+    let notes = [];
+    for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length), PART_MAX_TOKENS));
+    // Too many notes for one merge (a 3-4 hour session): merge neighbours in rounds until they fit.
+    while (notes.length > 2 && notes.join('\n\n').length > chunkChars) {
+      const merged = [];
+      for (const group of groupNotes(notes, chunkChars)) {
+        merged.push(group.length === 1 ? group[0] : await run(summaryMergePrompt(group, all, { final: false }), PART_MAX_TOKENS));
+      }
+      notes = merged;
+    }
+    return plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
   }
 
   async function onVoiceStateUpdate(oldState, newState) {

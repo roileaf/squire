@@ -112,6 +112,9 @@ test('listen posts the consent notice and sets presence', async () => {
   assert.match(sent[0], /Squire is listening/);
   assert.match(sent[0], /\*Kingmaker\*/);
   assert.match(sent[0], /`\/assistant optout`/);
+  // Players are told the text is kept until the summary is saved, at most 7 days.
+  assert.match(sent[0], /until the session summary is saved \(at most 7 days\)/);
+  assert.doesNotMatch(sent[0], /deleted when the session ends/);
   assert.deepEqual(presence[0], { activities: [{ name: 'Listening for the GM', type: 2 }] });
   assert.equal(assistant.status('w1').listening, true);
 });
@@ -275,17 +278,30 @@ test('stop keeps the transcript for a recess; listening again carries on from it
   assert.deepEqual(transcript.lines('w1').map((l) => l.text), ['before the break', 'after the break']);
 });
 
-test('stop after a finished summary (End session, then save) clears the transcript', async () => {
+test('stop after a finished summary keeps the transcript; saving the summary clears it', async () => {
   const { assistant, transcript } = setup();
   await assistant.listen(listenArgs());
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
   await assistant.summary('w1');
-  assert.equal(transcript.lines('w1').length, 1);
   await assistant.stop('w1');
+  assert.equal(transcript.lines('w1').length, 1);
+  // The Foundry window clears when the GM saves the summary (or presses New session).
+  assistant.clear('w1');
   assert.equal(transcript.lines('w1').length, 0);
 });
 
-test('summary before stop keeps the transcript until it returns', async () => {
+test('a summary while not listening keeps the transcript, so it can be summarised again', async () => {
+  const { assistant, transcript } = setup();
+  await assistant.listen(listenArgs());
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  await assistant.stop('w1');
+  assert.equal(await assistant.summary('w1'), 'one two');
+  assert.equal(transcript.lines('w1').length, 1);
+  assert.equal(await assistant.summary('w1'), 'one two');
+  assert.equal(transcript.lines('w1').length, 1);
+});
+
+test('summary before stop keeps the transcript after it returns', async () => {
   const { assistant, transcript, gate } = setup();
   // summary requested, then stop while it runs
   await assistant.listen(listenArgs());
@@ -297,7 +313,7 @@ test('summary before stop keeps the transcript until it returns', async () => {
   assert.equal(transcript.lines('w1').length, 1);
   release();
   assert.equal(await p, 'one two');
-  assert.equal(transcript.lines('w1').length, 0);
+  assert.equal(transcript.lines('w1').length, 1);
 });
 
 test('a failed summary keeps the transcript so the GM can retry', async () => {
@@ -506,7 +522,7 @@ test('a line finishing after opt-out is not added to the transcript', async () =
   assert.equal(transcript.lines('w1').length, 0);
 });
 
-test('a summary from an old session clears after re-listen on the same world', async () => {
+test('a summary from an old session keeps the transcript after re-listen on the same world', async () => {
   const { assistant, transcript, gate } = setup();
   await assistant.listen(listenArgs());
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
@@ -517,10 +533,10 @@ test('a summary from an old session clears after re-listen on the same world', a
   await assistant.listen(listenArgs());
   release();
   await p;
-  assert.equal(transcript.lines('w1').length, 0);
+  assert.equal(transcript.lines('w1').length, 1);
 });
 
-test('concurrent summaries keep the transcript until the last one returns', async () => {
+test('concurrent summaries keep the transcript', async () => {
   const { assistant, transcript, gate } = setup();
   await assistant.listen(listenArgs());
   transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
@@ -535,7 +551,7 @@ test('concurrent summaries keep the transcript until the last one returns', asyn
   assert.equal(transcript.lines('w1').length, 1);
   release2();
   await p2;
-  assert.equal(transcript.lines('w1').length, 0);
+  assert.equal(transcript.lines('w1').length, 1);
 });
 
 test('clear empties the transcript without stopping', async () => {
