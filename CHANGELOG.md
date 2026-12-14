@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-Update the bot.
+Update the Foundry module and the bot.
+
+- Live assistant: the transcript is saved on the bot's computer until you save the session summary, so a bot restart or a failed summary loses nothing. Open the assistant window and press End session again, any time within 7 days. It is deleted when you save the summary, press **New session**, or 7 days after the last line; players who opt out have their lines removed. No audio is ever kept.
+- Live assistant: the Clear button is now **New session**. It shows whenever there is a transcript, asks before deleting it, and also clears the answer and the summary draft.
 
 - Live assistant: a long session summary on a local model no longer fails after 5 minutes. On a busy PC (the game running beside it) the model can take longer than that to read the transcript before its first word; the bot now waits for it.
 

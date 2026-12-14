@@ -1,3 +1,8 @@
+{{#*inline "newSessionButton"}}
+{{#if lines.length}}
+<button type="button" class="squire-icon" data-action="clearTranscript" data-tooltip="{{localize "SQUIRE.Assistant.ClearTranscript"}}" aria-label="{{localize "SQUIRE.Assistant.ClearTranscript"}}"><i class="fa-solid fa-file-circle-plus"></i></button>
+{{/if}}
+{{/inline}}
 <section class="squire-assistant-status">
   {{#if error}}
   <div class="squire-callout error"><i class="fa-solid fa-plug-circle-xmark"></i><span>{{error}}</span></div>
@@ -5,7 +10,7 @@
   <div class="squire-statusbar live">
     <span class="squire-dot"></span>
     <span class="squire-statusbar-text"><i class="fa-solid fa-microphone"></i> {{listeningIn}}</span>
-    <button type="button" class="squire-icon" data-action="clearTranscript" data-tooltip="{{localize "SQUIRE.Assistant.ClearTranscript"}}" aria-label="{{localize "SQUIRE.Assistant.ClearTranscript"}}"><i class="fa-solid fa-eraser"></i></button>
+    {{> newSessionButton}}
     <button type="button" class="squire-chip" data-action="stop"><i class="fa-solid fa-stop"></i> {{localize "SQUIRE.Assistant.Stop"}}</button>
   </div>
   {{else if status}}
@@ -20,6 +25,7 @@
     </select>
     <button type="button" class="squire-chip" data-action="listen"><i class="fa-solid fa-microphone"></i> {{localize "SQUIRE.Assistant.Listen"}}</button>
     {{/if}}
+    {{> newSessionButton}}
   </div>
   {{/if}}
   {{#if sttDown}}

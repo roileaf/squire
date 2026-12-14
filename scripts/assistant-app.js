@@ -442,9 +442,24 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /** Empties the transcript (fresh audio context) while listening carries on. */
+  /** New session: asks first, then deletes the saved transcript and resets the answer, summary draft and usage. */
   static async #onClearTranscript() {
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('NewSessionTitle') },
+      content: `<p>${t('NewSessionConfirm')}</p>`,
+      rejectClose: false,
+    });
+    if (!ok) return;
     await this.#withBusy(() => botRequest('POST', '/api/assistant/clear', { world: world() }));
+    this.#controller?.abort();
+    this.#answer = '';
+    this.#links = null;
+    this.#sources = '';
+    this.#sourceList = [];
+    this.#answeredBy = null;
+    this.#summaryDraft = null;
     this.#resetUsage();
+    this.render({ parts: ['main'] });
     await this.#refresh();
   }
 
@@ -516,6 +531,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#summaryDraft = null;
       ui.notifications.info(t('Saved'));
       await botRequest('POST', '/api/assistant/stop', { world: world() });
+      // The summary is safe in the notes: the saved transcript goes (also when the bot was not listening).
+      await botRequest('POST', '/api/assistant/clear', { world: world() });
     });
     this.render({ parts: ['main'] });
     await this.#refresh();
