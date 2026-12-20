@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createTranscriber } from '../src/assistant/stt.js';
+import { createTranscriber, STT_TIMEOUT_MS } from '../src/assistant/stt.js';
 
 const pcm = Buffer.alloc(3200);
 
@@ -75,7 +75,7 @@ test('returns trimmed text, null when empty', async () => {
 
 test('transcriber failure counts drops and never throws', async () => {
   const srv = await startServer((rec, res) => { res.statusCode = 500; res.end('secret transcript words'); });
-  const t = createTranscriber({ url: srv.url, key: '', model: '', language: '' });
+  const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', failAfter: 1 });
   assert.equal(await t.transcribe(pcm), null);
   await srv.close();
   assert.equal(await t.transcribe(pcm), null);
@@ -89,9 +89,86 @@ test('transcriber failure counts drops and never throws', async () => {
 test('timeout counts as drop', async () => {
   const srv = await startServer((rec, res) => { setTimeout(() => { res.end('{"text":"late"}'); }, 400); });
   try {
-    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', timeoutMs: 50 });
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', timeoutMs: 50, failAfter: 1 });
     assert.equal(await t.transcribe(pcm), null);
     assert.equal(t.status().dropped, 1);
+    assert.equal(t.status().ok, false);
+  } finally { await srv.close(); }
+});
+
+test('one or two failed clips keep the transcriber ok; three in a row do not', async () => {
+  const srv = await startServer((rec, res) => { res.statusCode = 500; res.end(); });
+  try {
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '' });
+    await t.transcribe(pcm);
+    await t.transcribe(pcm);
+    assert.equal(t.status().ok, true);
+    assert.equal(t.status().dropped, 2);
+    await t.transcribe(pcm);
+    assert.equal(t.status().ok, false);
+  } finally { await srv.close(); }
+});
+
+test('a successful clip resets the run of failures', async () => {
+  let fail = true;
+  const srv = await startServer((rec, res) => {
+    if (fail) { res.statusCode = 500; res.end(); return; }
+    okJson('hi')(rec, res);
+  });
+  try {
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '' });
+    await t.transcribe(pcm);
+    await t.transcribe(pcm);
+    fail = false;
+    await t.transcribe(pcm);
+    fail = true;
+    await t.transcribe(pcm);
+    await t.transcribe(pcm);
+    assert.equal(t.status().ok, true);
+  } finally { await srv.close(); }
+});
+
+test('clips get 60 seconds by default', () => {
+  assert.equal(STT_TIMEOUT_MS, 60_000);
+});
+
+test('check() finds a healthy server and clears the warning', async () => {
+  let healthy = false;
+  const srv = await startServer((rec, res) => {
+    if (rec.url === '/health') { res.statusCode = healthy ? 200 : 503; res.end('{"ok":true}'); return; }
+    res.statusCode = 500; res.end();
+  });
+  try {
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', failAfter: 1 });
+    await t.transcribe(pcm);
+    assert.equal(t.status().ok, false);
+    assert.deepEqual(await t.check(), { up: false, reason: 'HTTP 503' });
+    assert.equal(t.status().ok, false);
+    healthy = true;
+    assert.deepEqual(await t.check(), { up: true });
+    assert.equal(t.status().ok, true);
+    assert.equal(srv.requests.at(-1).method, 'GET');
+  } finally { await srv.close(); }
+});
+
+test('check() on a server that is not there says so without throwing', async () => {
+  const srv = await startServer(okJson('x'));
+  const url = srv.url;
+  await srv.close();
+  const t = createTranscriber({ url, key: '', model: '', language: '' });
+  const r = await t.check();
+  assert.equal(r.up, false);
+  assert.ok(r.reason);
+});
+
+test('reset() clears the warning', async () => {
+  const srv = await startServer((rec, res) => { res.statusCode = 500; res.end(); });
+  try {
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', failAfter: 1 });
+    await t.transcribe(pcm);
+    t.reset();
+    assert.equal(t.status().ok, true);
+    await t.transcribe(pcm);
     assert.equal(t.status().ok, false);
   } finally { await srv.close(); }
 });
