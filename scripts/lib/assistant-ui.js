@@ -70,7 +70,7 @@ export function statusKey({ status, error, channels, channel } = {}) {
   return JSON.stringify([
     error ?? null,
     status
-      ? [status.listening, status.channel?.id, status.channel?.name, status.people, status.stt?.ok, status.lines ?? []]
+      ? [status.listening, status.channel?.id, status.channel?.name, status.people, status.stt?.ok, status.stt?.managed ?? false, status.stt?.process ?? null, status.lines ?? []]
       : null,
     (channels ?? []).map((c) => [c.id, c.name, c.members]),
     channel ?? '',

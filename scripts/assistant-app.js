@@ -103,6 +103,20 @@ function listenVocabulary() {
   ]);
 }
 
+/** The transcriber row: its state and which buttons fit it (only when the bot runs the transcriber). */
+function transcriberRow(stt) {
+  const state = stt?.process ?? null;
+  const known = ['stopped', 'loading', 'running', 'waiting', 'external'];
+  return {
+    managed: !!stt?.managed,
+    label: game.i18n.localize(`SQUIRE.Assistant.Stt.State.${known.includes(state) ? state : 'stopped'}`),
+    live: state === 'running' || state === 'external',
+    canStart: state === 'stopped' || state === 'waiting',
+    canStop: state === 'loading' || state === 'running' || state === 'waiting',
+    canRestart: state === 'loading' || state === 'running',
+  };
+}
+
 /** GM-only window onto the bot's live assistant: listen in voice, ask, save to the notes journal. */
 export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
@@ -113,6 +127,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     actions: {
       listen: AssistantApp.#onListen,
       stop: AssistantApp.#onStop,
+      sttCheck: AssistantApp.#onSttCheck,
+      sttControl: AssistantApp.#onSttControl,
       clearTranscript: AssistantApp.#onClearTranscript,
       ask: AssistantApp.#onAsk,
       quick: AssistantApp.#onQuick,
@@ -172,6 +188,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       listening: !!status?.listening,
       listeningIn: status?.listening ? game.i18n.format('SQUIRE.Assistant.ListeningIn', { channel: status.channel?.name ?? '?', people: status.people ?? 0 }) : '',
       sttDown: status?.stt?.ok === false,
+      stt: transcriberRow(status?.stt),
       lines: status?.lines ?? [],
       channels: this.#channels.map((c) => ({ ...c, selected: c.id === this.#channel })),
       question: this.#question,
@@ -438,6 +455,25 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #onStop() {
     await this.#withBusy(() => botRequest('POST', '/api/assistant/stop', { world: world() }));
     this.#resetUsage();
+    await this.#refresh();
+  }
+
+  /** Asks the bot to check the transcriber now; a healthy one clears the warning. */
+  static async #onSttCheck() {
+    let result = null;
+    await this.#withBusy(async () => {
+      result = await botRequest('POST', '/api/assistant/stt/check', {});
+    });
+    if (result?.up) ui.notifications.info(`Squire: ${t('Stt.Up')}`);
+    else if (result) ui.notifications.warn(`Squire: ${game.i18n.format('SQUIRE.Assistant.Stt.Down', { reason: result.reason ?? '?' })}`);
+    await this.#refresh();
+  }
+
+  /** Start, stop or restart the transcriber the bot runs (the button's data-stt-action). */
+  static async #onSttControl(event, target) {
+    const action = target?.dataset?.sttAction;
+    if (!['start', 'stop', 'restart'].includes(action)) return;
+    await this.#withBusy(() => botRequest('POST', `/api/assistant/stt/${action}`, {}));
     await this.#refresh();
   }
 

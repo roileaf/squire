@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Update the Foundry module and the bot.
+
+- Live assistant: the "transcriber isn't working" warning now waits for 3 failed clips in a row, and each clip gets up to 60 seconds (was 20), so a GPU busy for a moment no longer raises it. The warning has a **Check again** button that asks the transcriber right away and clears the warning if it answers.
+- Live assistant: the bot can run the local transcriber itself. Set `ASSISTANT_STT_COMMAND` in the bot's `.env` to the command that starts it; the bot then starts it, starts it again 30 seconds after it stops unexpectedly, and stops it when the bot stops. The assistant window shows its state with Start, Stop and Restart buttons. A transcriber that is already running when the bot starts is left alone.
+
 ## 1.1.7
 
 Update the Foundry module (the bot is unchanged).

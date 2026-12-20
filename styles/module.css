@@ -405,6 +405,7 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-callout > i { margin-top: 0.15rem; color: var(--sq-accent); }
 .squire-assistant .squire-callout.error { --sq-accent: var(--color-level-error, #e5484d); }
 .squire-assistant .squire-callout.warn { --sq-accent: var(--color-level-warning, #e5a50a); }
+.squire-assistant .squire-callout-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
 .squire-assistant .squire-assistant-lines {
   margin: 0;
   padding: 0.4rem 0.6rem;

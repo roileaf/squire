@@ -28,8 +28,31 @@
     {{> newSessionButton}}
   </div>
   {{/if}}
+  {{#if stt.managed}}
+  <div class="squire-statusbar squire-stt{{#if stt.live}} live{{/if}}">
+    <span class="squire-statusbar-text"><i class="fa-solid fa-closed-captioning"></i> {{stt.label}}</span>
+    {{#if stt.canStart}}
+    <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="start"><i class="fa-solid fa-play"></i> {{localize "SQUIRE.Assistant.Stt.Start"}}</button>
+    {{/if}}
+    {{#if stt.canRestart}}
+    <button type="button" class="squire-icon" data-action="sttControl" data-stt-action="restart" data-tooltip="{{localize "SQUIRE.Assistant.Stt.Restart"}}" aria-label="{{localize "SQUIRE.Assistant.Stt.Restart"}}"><i class="fa-solid fa-rotate-right"></i></button>
+    {{/if}}
+    {{#if stt.canStop}}
+    <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="stop"><i class="fa-solid fa-power-off"></i> {{localize "SQUIRE.Assistant.Stt.Stop"}}</button>
+    {{/if}}
+  </div>
+  {{/if}}
   {{#if sttDown}}
-  <div class="squire-callout warn"><i class="fa-solid fa-triangle-exclamation"></i><span>{{localize "SQUIRE.Assistant.SttDown"}}</span></div>
+  <div class="squire-callout warn"><i class="fa-solid fa-triangle-exclamation"></i>
+    <span>{{localize "SQUIRE.Assistant.SttDown"}}
+      <span class="squire-callout-actions">
+        <button type="button" class="squire-chip" data-action="sttCheck"><i class="fa-solid fa-stethoscope"></i> {{localize "SQUIRE.Assistant.Stt.Check"}}</button>
+        {{#if stt.managed}}
+        <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="restart"><i class="fa-solid fa-rotate-right"></i> {{localize "SQUIRE.Assistant.Stt.Restart"}}</button>
+        {{/if}}
+      </span>
+    </span>
+  </div>
   {{/if}}
   {{#if lines.length}}
   <ul class="squire-assistant-lines">

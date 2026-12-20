@@ -190,3 +190,10 @@ test('campaignVocabulary keeps priority order, unique short names, capped', () =
   assert.equal(many.length, 120);
   assert.equal(many[0], 'n0');
 });
+
+test('statusKey changes when the transcriber state or who runs it changes', async () => {
+  const { statusKey } = await import('./assistant-ui.js');
+  const at = (stt) => statusKey({ status: { listening: false, stt }, channels: [], channel: '' });
+  assert.notEqual(at({ ok: true, managed: true, process: 'loading' }), at({ ok: true, managed: true, process: 'running' }));
+  assert.notEqual(at({ ok: true, managed: false, process: null }), at({ ok: true, managed: true, process: null }));
+});

@@ -72,6 +72,7 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 | `ASSISTANT_STT_URL` | Speech-to-text server, default `http://127.0.0.1:8790` |
 | `ASSISTANT_STT_KEY`, `ASSISTANT_STT_MODEL` | Optional, for a cloud transcriber |
 | `ASSISTANT_STT_LANGUAGE` | e.g. `he`, `en`; empty detects |
+| `ASSISTANT_STT_COMMAND` | Optional. The full command that starts a local transcriber, e.g. `"C:\path\to\python.exe" C:\path\to\whisper\server.py --lang he`. Set, the bot starts it, restarts it 30 s after it exits, stops it on shutdown, writes its output to `logs/whisper.log`, and the assistant window gets Start/Stop/Restart buttons. Don't also start it another way (a scheduled task); if one is already answering, the bot leaves it alone. |
 | `ASSISTANT_LLM` | `claude-code` (default), `anthropic`, or `openai` (any OpenAI-compatible server such as Ollama) |
 | `ASSISTANT_LLM_URL`, `ASSISTANT_LLM_KEY` | For `openai`: server URL, default `http://127.0.0.1:11434/v1` (Ollama); key optional |
 | `ASSISTANT_FAST_LLM`, `ASSISTANT_FAST_MODEL`, `ASSISTANT_FAST_URL` | Optional: quick buttons and Fast questions on another provider, e.g. `openai` + `squire-gemma`; the NPC button and Deep stay on `ASSISTANT_LLM`. The GM can switch this and the summary model off per world in the assistant window |
