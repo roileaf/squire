@@ -69,14 +69,17 @@ export function createTranscriber({
     }
   }
 
-  /** Asks the server's /health right now; a healthy answer clears the warning. Never throws. */
-  async function check() {
+  /**
+   * Asks the server's /health right now; a healthy answer clears the warning (unless `reset: false`, for
+   * background checks: a server can answer /health while its clips still fail). Never throws.
+   */
+  async function check({ reset: clear = true } = {}) {
     try {
       const headers = key ? { authorization: `Bearer ${key}` } : {};
       const res = await fetch(`${base}/health`, { headers, signal: AbortSignal.timeout(healthTimeoutMs) });
       await res.body?.cancel?.().catch(() => {});
       if (!res.ok) return { up: false, reason: `HTTP ${res.status}` };
-      reset();
+      if (clear) reset();
       return { up: true };
     } catch (err) {
       return { up: false, reason: errorName(err) === 'timeout' ? 'timeout' : 'not reachable' };

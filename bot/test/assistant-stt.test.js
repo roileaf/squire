@@ -161,6 +161,19 @@ test('check() on a server that is not there says so without throwing', async () 
   assert.ok(r.reason);
 });
 
+test('check({ reset: false }) only looks: the warning stays', async () => {
+  const srv = await startServer((rec, res) => {
+    if (rec.url === '/health') { res.end('{"ok":true}'); return; }
+    res.statusCode = 500; res.end();
+  });
+  try {
+    const t = createTranscriber({ url: srv.url, key: '', model: '', language: '', failAfter: 1 });
+    await t.transcribe(pcm);
+    assert.deepEqual(await t.check({ reset: false }), { up: true });
+    assert.equal(t.status().ok, false);
+  } finally { await srv.close(); }
+});
+
 test('reset() clears the warning', async () => {
   const srv = await startServer((rec, res) => { res.statusCode = 500; res.end(); });
   try {

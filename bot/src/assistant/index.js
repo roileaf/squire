@@ -26,7 +26,7 @@ export async function createAssistantRuntime({ env, client, dataDir }) {
   const transcriber = createTranscriber(cfg.stt);
   // With ASSISTANT_STT_COMMAND set, the bot runs the transcriber itself (output to logs/whisper.log).
   const sttProcess = cfg.stt.command
-    ? createSttProcess({ command: cfg.stt.command, health: () => transcriber.check(), logFile: path.resolve('logs', 'whisper.log') })
+    ? createSttProcess({ command: cfg.stt.command, health: () => transcriber.check({ reset: false }), logFile: path.resolve('logs', 'whisper.log') })
     : null;
   const assistant = createAssistant({
     client,

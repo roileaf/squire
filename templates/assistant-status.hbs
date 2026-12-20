@@ -47,8 +47,10 @@
     <span>{{localize "SQUIRE.Assistant.SttDown"}}
       <span class="squire-callout-actions">
         <button type="button" class="squire-chip" data-action="sttCheck"><i class="fa-solid fa-stethoscope"></i> {{localize "SQUIRE.Assistant.Stt.Check"}}</button>
-        {{#if stt.managed}}
+        {{#if stt.canRestart}}
         <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="restart"><i class="fa-solid fa-rotate-right"></i> {{localize "SQUIRE.Assistant.Stt.Restart"}}</button>
+        {{else if stt.canStart}}
+        <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="start"><i class="fa-solid fa-play"></i> {{localize "SQUIRE.Assistant.Stt.Start"}}</button>
         {{/if}}
       </span>
     </span>

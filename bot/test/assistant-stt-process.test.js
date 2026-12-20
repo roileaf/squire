@@ -23,12 +23,13 @@ function fakeTimers() {
   };
 }
 
-function rig({ healthy = false, spawnThrows = false } = {}) {
+function rig({ healthy = false, spawnThrows = false, savedPid = null, ours = true } = {}) {
   const children = [];
   const killed = [];
   const logs = [];
   const timers = fakeTimers();
-  const h = { up: healthy };
+  const h = { up: healthy, gate: null };
+  const pid = { value: savedPid, writes: [] };
   const spawn = (exe, args, opts) => {
     if (spawnThrows) throw Object.assign(new Error('nope'), { code: 'ENOENT' });
     const c = new EventEmitter();
@@ -43,16 +44,37 @@ function rig({ healthy = false, spawnThrows = false } = {}) {
   };
   const proc = createSttProcess({
     command: '"C:\\Some Dir\\python.exe" server.py --model m --lang he',
-    health: async () => ({ up: h.up }),
+    health: async () => {
+      if (h.gate) await h.gate;
+      return { up: h.up };
+    },
     spawn,
-    killTree: async (pid) => { killed.push(pid); },
+    // Killing a child makes it exit, like the real thing.
+    killTree: async (p) => {
+      killed.push(p);
+      children.find((c) => c.pid === p)?.emit('exit', 1);
+    },
     writeLog: (s) => logs.push(String(s)),
+    openOut: () => 77,
+    closeOut: () => {},
+    pidFile: {
+      read: () => pid.value,
+      write: (v) => { pid.value = v; pid.writes.push(v); },
+      clear: () => { pid.value = null; },
+    },
+    isOurs: async () => ours,
     timers,
     restartDelayMs: 30_000,
     pollMs: 2_000,
   });
-  return { proc, children, killed, logs, timers, h };
+  return { proc, children, killed, logs, timers, h, pid };
 }
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
 
 test('parseCommand keeps quoted parts whole', () => {
   assert.deepEqual(parseCommand('"C:\\A B\\py.exe" s.py --x "two words"  y'), ['C:\\A B\\py.exe', 's.py', '--x', 'two words', 'y']);
@@ -80,13 +102,93 @@ test('loading turns into running once /health answers', async () => {
   assert.equal(r.proc.state(), 'running');
 });
 
-test('the process output goes to the log', async () => {
+test('the process writes straight to the log file (no pipes that break if the bot dies)', async () => {
   const r = rig();
   await r.proc.start();
-  r.children[0].stdout.write('listening on 127.0.0.1:8790\n');
-  await flush();
-  assert.ok(r.logs.some((l) => l.includes('listening on')));
+  assert.deepEqual(r.children[0].opts.stdio, ['ignore', 77, 77]);
   assert.ok(r.logs.some((l) => l.includes('starting whisper')));
+});
+
+test('the child does not get the bot\'s secrets', async () => {
+  const keep = process.env.DISCORD_TOKEN;
+  process.env.DISCORD_TOKEN = 'tok';
+  process.env.SQUIRE_TEST_API_KEY = 'k';
+  try {
+    const r = rig();
+    await r.proc.start();
+    const env = r.children[0].opts.env;
+    assert.equal(env.DISCORD_TOKEN, undefined);
+    assert.equal(env.SQUIRE_TEST_API_KEY, undefined);
+    assert.equal(env.PYTHONUNBUFFERED, '1');
+    assert.ok(env.PATH ?? env.Path);
+  } finally {
+    if (keep === undefined) delete process.env.DISCORD_TOKEN; else process.env.DISCORD_TOKEN = keep;
+    delete process.env.SQUIRE_TEST_API_KEY;
+  }
+});
+
+test('its pid is saved, and cleared when it stops', async () => {
+  const r = rig();
+  await r.proc.start();
+  assert.deepEqual(r.pid.writes, [1000]);
+  await r.proc.stop();
+  assert.equal(r.pid.value, null);
+});
+
+test('a whisper left behind by a bot that was killed is stopped before starting a new one', async () => {
+  const r = rig({ savedPid: 4242, healthy: true });
+  // The leftover answers /health until it is killed.
+  const kill = r.proc;
+  r.h.up = true;
+  const origKilled = r.killed;
+  await kill.start();
+  assert.deepEqual(origKilled, [4242]);
+  assert.equal(r.pid.value, 1000);
+});
+
+test('a saved pid that now belongs to another program is not killed', async () => {
+  const r = rig({ savedPid: 4242, ours: false });
+  await r.proc.start();
+  assert.deepEqual(r.killed, []);
+  assert.equal(r.children.length, 1);
+});
+
+test('the first start reads as loading, not waiting', async () => {
+  const r = rig();
+  const gate = deferred();
+  r.h.gate = gate.promise;
+  const p = r.proc.start();
+  await flush();
+  assert.equal(r.proc.state(), 'loading');
+  gate.resolve();
+  await p;
+});
+
+test('restart while a start is still checking leaves it starting, not stopped', async () => {
+  const r = rig();
+  const gate = deferred();
+  r.h.gate = gate.promise;
+  const first = r.proc.start();
+  await flush();
+  const again = r.proc.restart();
+  await flush();
+  gate.resolve();
+  r.h.gate = null;
+  await Promise.all([first, again]);
+  await flush();
+  const alive = r.children.filter((c) => !r.killed.includes(c.pid));
+  assert.equal(alive.length, 1);
+  assert.equal(r.proc.state(), 'loading');
+});
+
+test('two restarts at once leave one process, never "external"', async () => {
+  const r = rig();
+  await r.proc.start();
+  r.h.up = true; // the old one still answers until it exits
+  await Promise.all([r.proc.restart(), r.proc.restart()]);
+  assert.notEqual(r.proc.state(), 'external');
+  const alive = r.children.filter((c) => !r.killed.includes(c.pid));
+  assert.equal(alive.length, 1);
 });
 
 test('an unexpected exit waits 30 s, then starts it again', async () => {
