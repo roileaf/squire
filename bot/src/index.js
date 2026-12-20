@@ -70,6 +70,8 @@ await client.login(config.discordToken);
 const shutdown = async () => {
   // The last few seconds of transcript are still waiting to be written.
   await assistant?.flush?.().catch(() => {});
+  // A transcriber the bot runs goes down with it (the whole process tree).
+  await assistant?.close?.().catch(() => {});
   await client.destroy();
   await app.close();
   process.exit(0);

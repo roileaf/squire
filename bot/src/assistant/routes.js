@@ -63,6 +63,13 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
     return assistant.status(world);
   }));
 
+  // The transcriber: check its health now, or start/stop/restart it when the bot runs it.
+  // Only the action name comes from the request; the command itself lives in the bot's .env.
+  app.post('/api/assistant/stt/check', { preHandler: requireAuth }, guard(async () => assistant.sttCheck()));
+  for (const action of ['start', 'stop', 'restart']) {
+    app.post(`/api/assistant/stt/${action}`, { preHandler: requireAuth }, guard(async () => assistant.sttControl(action)));
+  }
+
   app.post('/api/assistant/summary', { preHandler: requireAuth }, guard(async (req, reply) => {
     const world = req.body?.world;
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');

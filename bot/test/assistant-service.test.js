@@ -11,7 +11,7 @@ const VC = '333333333333333333';
 
 const VoiceConnectionStatus = { Ready: 'ready', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' };
 
-function setup({ entersState, members, summarizer, fastLlm, provider = 'fake' } = {}) {
+function setup({ entersState, members, summarizer, fastLlm, provider = 'fake', transcriber, sttProcess } = {}) {
   const nameGate = { wait: null };
   const sent = [];
   const presence = [];
@@ -79,7 +79,8 @@ function setup({ entersState, members, summarizer, fastLlm, provider = 'fake' } 
     client,
     voice,
     makeDecoder: () => ({ decode: () => Buffer.alloc(48000 * 4), delete() {} }),
-    transcriber: { transcribe: async () => 'hello', status: () => ({ ok: true }) },
+    transcriber: transcriber ?? { transcribe: async () => 'hello', status: () => ({ ok: true }) },
+    sttProcess,
     llm,
     transcript,
     optOut,
@@ -789,4 +790,67 @@ test('flush writes the saved transcript (the bot calls it before shutting down)'
   transcript.flush = async () => { flushed++; };
   await assistant.flush();
   assert.equal(flushed, 1);
+});
+
+const fakeTranscriber = () => {
+  const t = { resets: 0, checks: 0 };
+  return Object.assign(t, {
+    transcribe: async () => 'hello',
+    status: () => ({ ok: true, dropped: 0 }),
+    check: async () => { t.checks++; return { up: true }; },
+    reset: () => { t.resets++; },
+  });
+};
+
+const fakeProcess = () => {
+  const p = { calls: [], current: 'running' };
+  return Object.assign(p, {
+    state: () => p.current,
+    start: async () => { p.calls.push('start'); },
+    stop: async () => { p.calls.push('stop'); },
+    restart: async () => { p.calls.push('restart'); },
+  });
+};
+
+test('status says whether the bot runs the transcriber, and its state', () => {
+  const plain = setup({ transcriber: fakeTranscriber() });
+  assert.deepEqual(plain.assistant.status('w1').stt, { ok: true, dropped: 0, managed: false, process: null });
+  const run = setup({ transcriber: fakeTranscriber(), sttProcess: fakeProcess() });
+  assert.deepEqual(run.assistant.status('w1').stt, { ok: true, dropped: 0, managed: true, process: 'running' });
+});
+
+test('sttCheck asks the transcriber and returns its status', async () => {
+  const transcriber = fakeTranscriber();
+  const { assistant } = setup({ transcriber });
+  const r = await assistant.sttCheck();
+  assert.equal(transcriber.checks, 1);
+  assert.equal(r.up, true);
+  assert.equal(r.stt.ok, true);
+});
+
+test('sttControl starts, stops and restarts a transcriber the bot runs; start and restart clear the warning', async () => {
+  const transcriber = fakeTranscriber();
+  const proc = fakeProcess();
+  const { assistant } = setup({ transcriber, sttProcess: proc });
+  await assistant.sttControl('start');
+  await assistant.sttControl('stop');
+  const r = await assistant.sttControl('restart');
+  assert.deepEqual(proc.calls, ['start', 'stop', 'restart']);
+  assert.equal(transcriber.resets, 2);
+  assert.equal(r.stt.process, 'running');
+});
+
+test('sttControl refuses (409) when the bot does not run the transcriber, or for an unknown action', async () => {
+  const { assistant } = setup({ transcriber: fakeTranscriber() });
+  await assert.rejects(assistant.sttControl('start'), (err) => err.status === 409 && /ASSISTANT_STT_COMMAND/.test(err.message));
+  const run = setup({ transcriber: fakeTranscriber(), sttProcess: fakeProcess() });
+  await assert.rejects(run.assistant.sttControl('rm -rf'), (err) => err.status === 400);
+});
+
+test('close stops a transcriber the bot runs', async () => {
+  const proc = fakeProcess();
+  const { assistant } = setup({ transcriber: fakeTranscriber(), sttProcess: proc });
+  await assistant.close();
+  assert.deepEqual(proc.calls, ['stop']);
+  await setup().assistant.close();
 });

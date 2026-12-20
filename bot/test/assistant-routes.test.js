@@ -54,6 +54,34 @@ test('channels, status, stop and summary', async () => {
   assert.deepEqual(sum.json(), { summary: 'recap' });
 });
 
+test('transcriber routes: check, and start/stop/restart pass only the action name', async () => {
+  const seen = [];
+  const app = await server(fake({
+    sttCheck: async () => ({ up: false, reason: 'timeout', stt: { ok: false } }),
+    sttControl: async (action) => { seen.push(action); return { stt: { process: 'loading' } }; },
+  }));
+  for (const url of ['/api/assistant/stt/check', '/api/assistant/stt/start']) {
+    assert.equal((await app.inject({ method: 'POST', url })).statusCode, 401);
+  }
+  const check = await app.inject({ method: 'POST', url: '/api/assistant/stt/check', headers: auth });
+  assert.deepEqual(check.json(), { up: false, reason: 'timeout', stt: { ok: false } });
+  for (const action of ['start', 'stop', 'restart']) {
+    const res = await app.inject({ method: 'POST', url: `/api/assistant/stt/${action}`, headers: auth, payload: { command: 'evil' } });
+    assert.deepEqual(res.json(), { stt: { process: 'loading' } });
+  }
+  assert.deepEqual(seen, ['start', 'stop', 'restart']);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/assistant/stt/kill', headers: auth })).statusCode, 404);
+});
+
+test('transcriber control answers 409 when the bot does not run it', async () => {
+  const app = await server(fake({
+    sttControl: async () => { throw new AssistantError('Set ASSISTANT_STT_COMMAND', 409); },
+  }));
+  const res = await app.inject({ method: 'POST', url: '/api/assistant/stt/start', headers: auth });
+  assert.equal(res.statusCode, 409);
+  assert.match(res.json().error, /ASSISTANT_STT_COMMAND/);
+});
+
 test('ask and summary pass local: false only when the module sends it', async () => {
   const seen = [];
   const app = await server(fake({

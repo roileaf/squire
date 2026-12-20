@@ -15,6 +15,7 @@ test('assistant config defaults', () => {
   assert.equal(c.stt.url, 'http://127.0.0.1:8790');
   assert.equal(c.stt.model, '');
   assert.equal(c.stt.language, '');
+  assert.equal(c.stt.command, '');
   assert.equal(c.llm.provider, 'claude-code');
   assert.equal(c.llm.fast, 'haiku');
   assert.equal(c.llm.deep, 'sonnet');
@@ -30,6 +31,11 @@ test('assistant config: anthropic needs a key', () => {
 
 test('assistant config: unknown provider throws', () => {
   assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_LLM: 'gpt' }), /claude-code\|anthropic/);
+});
+
+test('assistant config: ASSISTANT_STT_COMMAND lets the bot run the transcriber', () => {
+  const c = loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_STT_COMMAND: '  "C:\\py dir\\python.exe" server.py --lang he ' });
+  assert.equal(c.stt.command, '"C:\\py dir\\python.exe" server.py --lang he');
 });
 
 test('assistant config: trailing slash stripped from STT url', () => {

@@ -93,6 +93,8 @@ export function loadAssistantConfig(env = process.env) {
       key: env.ASSISTANT_STT_KEY || '',
       model: env.ASSISTANT_STT_MODEL || '',
       language: env.ASSISTANT_STT_LANGUAGE || '',
+      // Optional: the full command that starts the local transcriber; set, the bot runs it (see stt-process.js).
+      command: String(env.ASSISTANT_STT_COMMAND || '').trim(),
     },
     llm,
     fast,

@@ -109,7 +109,7 @@ const consentNotice = (worldTitle) =>
 
 const humans = (channel) => [...(channel?.members?.values?.() ?? [])].filter((m) => !m.user?.bot);
 
-export function createAssistant({ client, voice, makeDecoder, transcriber, llm, transcript, optOut, models, summarizer, fastLlm, now = Date.now }) {
+export function createAssistant({ client, voice, makeDecoder, transcriber, sttProcess = null, llm, transcript, optOut, models, summarizer, fastLlm, now = Date.now }) {
   let session = null; // { world, worldTitle, channel, connection, receiver }
 
   async function safe(fn) {
@@ -268,13 +268,43 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
       channel: mine ? { id: mine.channel.id, name: mine.channel.name } : null,
       people: mine ? humans(mine.channel).length : 0,
       optedOut: optOut.list().length,
-      stt: transcriber.status(),
+      stt: sttStatus(),
       llm: { provider: llm.provider },
       // Separate (usually local) models the GM can switch off per world in the Foundry window.
       local: { summary: summarizer?.model ?? null, fast: fastLlm?.model ?? null },
       // This world's lines, listening or not (a recess keeps them, so the window still shows them).
       lines: transcript.lines(world).slice(-STATUS_LINES).map((l) => transcript.format([l])),
     };
+  }
+
+  /** The transcriber's health, and whether (and how) the bot runs it. */
+  function sttStatus() {
+    return { ...transcriber.status(), managed: !!sttProcess, process: sttProcess ? sttProcess.state() : null };
+  }
+
+  /** Asks the transcriber's /health now; a healthy one clears the warning. */
+  async function sttCheck() {
+    const r = await transcriber.check();
+    return { ...r, stt: sttStatus() };
+  }
+
+  const STT_ACTIONS = ['start', 'stop', 'restart'];
+
+  /** Start, stop or restart the transcriber the bot runs (ASSISTANT_STT_COMMAND). */
+  async function sttControl(action) {
+    if (!STT_ACTIONS.includes(action)) throw new AssistantError('Unknown transcriber action.', 400);
+    if (!sttProcess) {
+      throw new AssistantError('The bot does not run the transcriber. Set ASSISTANT_STT_COMMAND in the bot\'s .env to let it.', 409);
+    }
+    await sttProcess[action]();
+    // A fresh start gets a clean slate; the warning comes back if clips fail again.
+    if (action !== 'stop') transcriber.reset?.();
+    return { stt: sttStatus() };
+  }
+
+  /** Bot shutdown: stops a transcriber the bot runs. */
+  async function shutdown() {
+    await sttProcess?.stop();
   }
 
   /** Empties this world's transcript; listening (if any) carries on. */
@@ -381,5 +411,5 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, llm, 
     await transcript.flush?.();
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, summary, onVoiceStateUpdate, onCommand, flush };
+  return { channels, listen, stop, clear, vocabulary, status, ask, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
 }
