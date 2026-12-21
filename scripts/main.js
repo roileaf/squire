@@ -1,6 +1,7 @@
 import { MODULE_ID, registerSettings, isPrimaryGM, migrateLegacySettings, getSetting } from './settings.js';
 import { MappingApp } from './mapping-app.js';
 import { SearchApp } from './search-app.js';
+import { SpellingsApp } from './spellings-app.js';
 import { openAssistant } from './assistant-app.js';
 import { initSearchSync, uploadSearchIndex } from './search-sync.js';
 import { initMapSync, syncMap } from './map-sync.js';
@@ -10,7 +11,7 @@ import { buildSnapshot } from './snapshot.js';
 import { SUPPORTED_SYSTEMS } from './adapters/index.js';
 
 Hooks.once('init', () => {
-  registerSettings(MappingApp, SearchApp);
+  registerSettings(MappingApp, SearchApp, SpellingsApp);
   initOutcomeForGMs();
   game.modules.get(MODULE_ID).api = { buildSnapshot, syncNow, importRolls, uploadSearchIndex, syncMap, openSetup: () => new MappingApp().render(true), openAssistant };
 });

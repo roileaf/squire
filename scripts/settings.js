@@ -10,7 +10,7 @@ export function isPrimaryGM() {
   return !!game.user?.isGM && !!game.users.activeGM?.isSelf;
 }
 
-export function registerSettings(MappingApp, SearchApp) {
+export function registerSettings(MappingApp, SearchApp, SpellingsApp) {
   // Bot connection: client scope so the token never lands in world data players can read.
   // Edited in the GM-only setup window, not the general settings list.
   game.settings.register(MODULE_ID, 'botUrl', { scope: 'client', config: false, type: String, default: '' });
@@ -89,6 +89,8 @@ export function registerSettings(MappingApp, SearchApp) {
     default: 15000,
     range: { min: 5000, max: 150000, step: 5000 },
   });
+  // Speaker names as the GM wants them written: [{ name, spelled }] (the bot respells the table talk).
+  game.settings.register(MODULE_ID, 'assistantNames', { scope: 'world', config: false, type: Array, default: [] });
   game.settings.register(MODULE_ID, 'assistantPacks', { scope: 'world', config: false, type: Array, default: [] });
   game.settings.register(MODULE_ID, 'assistantNotesId', { scope: 'world', config: false, type: String, default: '' });
   // "Use local model" ticks in the assistant window (only matter when the bot has a local model set up).
@@ -113,6 +115,16 @@ export function registerSettings(MappingApp, SearchApp) {
       hint: 'SQUIRE.Settings.Search.Hint',
       icon: 'fa-solid fa-magnifying-glass',
       type: SearchApp,
+      restricted: true,
+    });
+  }
+  if (SpellingsApp) {
+    game.settings.registerMenu(MODULE_ID, 'spellings', {
+      name: 'SQUIRE.Assistant.Settings.Spellings.Name',
+      label: 'SQUIRE.Assistant.Settings.Spellings.Label',
+      hint: 'SQUIRE.Assistant.Settings.Spellings.Hint',
+      icon: 'fa-solid fa-language',
+      type: SpellingsApp,
       restricted: true,
     });
   }

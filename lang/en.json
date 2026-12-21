@@ -157,6 +157,17 @@
           "external": "Transcriber running (started outside the bot)"
         }
       },
+      "Spellings": {
+        "Title": "Live assistant name spellings",
+        "Hint": "How to write each person's name in answers and session summaries. Names without a spelling are kept as Discord shows them. People heard recently are added to the list for you.",
+        "Discord": "Name on Discord",
+        "Spelling": "Write it as",
+        "Add": "Add name",
+        "Remove": "Remove",
+        "Save": "Save",
+        "Saved": "Name spellings saved.",
+        "NoColon": "Names can't contain a colon."
+      },
       "NoToken": "Select the NPC's token first.",
       "Off": "The bot's live assistant is off. Set ASSISTANT=on in the bot's .env and restart it.",
       "Settings": {
@@ -167,6 +178,11 @@
         "Budget": {
           "Name": "Live assistant context size",
           "Hint": "The most tokens of journals, notes and scene the assistant may send with one question. Only story passages that match the question are sent (at most 6), so most questions use less. Larger is more thorough but slower and costlier."
+        },
+        "Spellings": {
+          "Name": "Live assistant name spellings",
+          "Label": "Edit names",
+          "Hint": "How the live assistant writes the names of people at the table in answers and session summaries, for example in Hebrew letters."
         }
       }
     }

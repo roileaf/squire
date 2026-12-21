@@ -17,6 +17,14 @@
 .squire-setup .squire-table select {
   width: 100%;
 }
+.squire-setup .squire-spellings th:last-child,
+.squire-setup .squire-spellings td:last-child { width: 2.5rem; }
+.squire-setup .squire-row-remove {
+  width: 2rem;
+  margin: 0;
+  padding: 0;
+}
+.squire-setup .squire-row-remove i { margin: 0; }
 .squire-setup .squire-status {
   margin: 0;
   font-style: italic;

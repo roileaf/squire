@@ -25,6 +25,16 @@ function vocabularyPrompt(list) {
   }
   return out.join(', ');
 }
+/** Copies of the lines with speaker names spelled the GM's way ({ "DANA": "דנה" }, any case). */
+function respell(lines, names) {
+  const map = new Map(Object.entries(names ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]));
+  if (!map.size) return lines;
+  return lines.map((l) => {
+    const spelled = map.get(String(l.name ?? '').trim().toLowerCase());
+    return spelled ? { ...l, name: spelled } : l;
+  });
+}
+
 const NOW_MS = 3 * MIN_MS;
 const NOW_LINES = 8;
 const NOW_MIN_LINES = 2;
@@ -63,6 +73,9 @@ function groupNotes(notes, maxChars) {
 }
 
 const SUMMARY_HEADING_PAIR = /^(What happened|Places|Characters met|Decisions|Open threads|Improvised facts)[ \t]*\(([^)\n]+)\)[ \t]*:?[ \t]*$/gim;
+const HEADING_PAIR = new RegExp(SUMMARY_HEADING_PAIR.source, 'i');
+// Summary headings only the GM sees: [5] Open threads, [6] Improvised facts (numbers from SUMMARY_HEADINGS in prompt.js).
+const GM_ONLY_HEADINGS = [5, 6];
 
 /** The summary is edited as plain text: drop Markdown bold and heading marks, turn star bullets into dashes. */
 function plainSummary(text) {
@@ -78,6 +91,11 @@ function plainSummary(text) {
     .replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s.,;:!?)]|$)/gm, '$1$2')
     // "What happened (מה קרה)": keep only the translation of an English heading.
     .replace(SUMMARY_HEADING_PAIR, (line, _en, own) => (/[^\x00-\x7F]/.test(own) ? own.trim() : line))
+    // "[5] Open threads": numbered heading lines become "## " headings; GM-only ones get a lock (Foundry saves them as secret blocks).
+    .replace(/^[ \t]*\[([1-6])\][ \t]*(.+?)[ \t]*:?[ \t]*$/gm, (_, n, title) => {
+      const own = title.replace(HEADING_PAIR, (line, _en, t) => (/[^\x00-\x7F]/.test(t) ? t.trim() : line));
+      return `## ${GM_ONLY_HEADINGS.includes(Number(n)) ? '🔒 ' : ''}${own}`;
+    })
     // Hebrew vowel and cantillation marks (models add them at random); keeps maqaf, sof pasuq and letters.
     .replace(/[֑-ׇֽֿׁׂׅׄ]/g, '')
     .trim();
@@ -312,10 +330,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     transcript.clear(world);
   }
 
-  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language }) {
+  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names }) {
     const deep = depth === 'deep';
     const sinceMs = now() - (deep ? DEEP_WINDOW_MS : FAST_WINDOW_MS);
-    const lines = transcript.lines(world, { sinceMs });
+    const lines = respell(transcript.lines(world, { sinceMs }), names);
     // The last few minutes (at most NOW_LINES lines) are "right now"; the rest is background.
     const nowFrom = now() - NOW_MS;
     let split = lines.length;
@@ -343,8 +361,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     yield* route.llm.ask({ ...prompt, model: route.model, signal });
   }
 
-  async function summary(world, { local = true } = {}) {
-    const heard = transcript.lines(world);
+  async function summary(world, { local = true, names } = {}) {
+    const heard = respell(transcript.lines(world), names);
     if (!heard.length) throw new AssistantError('Nothing was transcribed yet.', 400);
     // Dice, turns and snack talk stay out of the summary (copies; the transcript keeps them). All chatter: use it as is.
     const story = heard.map((l) => ({ ...l, text: stripChatter(l.text) })).filter((l) => l.text);

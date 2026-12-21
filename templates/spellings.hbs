@@ -1,0 +1,26 @@
+<div class="squire-body squire-spellings">
+  <p class="hint">{{localize "SQUIRE.Assistant.Spellings.Hint"}}</p>
+  <table class="squire-table">
+    <thead>
+      <tr>
+        <th>{{localize "SQUIRE.Assistant.Spellings.Discord"}}</th>
+        <th>{{localize "SQUIRE.Assistant.Spellings.Spelling"}}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each rows}}
+      <tr data-spelling-row>
+        <td><input type="text" data-field="name" value="{{name}}" dir="auto" maxlength="60" pattern="[^:]*" title="{{localize "SQUIRE.Assistant.Spellings.NoColon"}}" aria-label="{{localize "SQUIRE.Assistant.Spellings.Discord"}}"></td>
+        <td><input type="text" data-field="spelled" value="{{spelled}}" dir="auto" maxlength="60" pattern="[^:]*" title="{{localize "SQUIRE.Assistant.Spellings.NoColon"}}" aria-label="{{localize "SQUIRE.Assistant.Spellings.Spelling"}}"></td>
+        <td><button type="button" class="squire-row-remove" data-action="removeRow" data-index="{{@index}}" data-tooltip="{{localize "SQUIRE.Assistant.Spellings.Remove"}}" aria-label="{{localize "SQUIRE.Assistant.Spellings.Remove"}}"><i class="fa-solid fa-trash"></i></button></td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <footer class="form-footer">
+    <button type="button" data-action="addRow"><i class="fa-solid fa-plus"></i> {{localize "SQUIRE.Assistant.Spellings.Add"}}</button>
+    <button type="submit"><i class="fa-solid fa-floppy-disk"></i> {{localize "SQUIRE.Assistant.Spellings.Save"}}</button>
+  </footer>
+</div>

@@ -12,6 +12,22 @@ const LANGUAGE = /^[A-Za-z][A-Za-z -]{1,29}$/;
 
 const text = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max ? v : null);
 
+const MAX_SPELLINGS = 50;
+// A spelling replaces a speaker label ("Name: text"), so no line breaks or colons.
+const spellingText = (v) => (typeof v === 'string' && v.trim() && v.length <= MAX_NAME && !/[\r\n:]/.test(v) ? v.trim() : null);
+
+/** The GM's name spellings ({ "DANA": "דנה" }), cleaned; anything else gives {}. */
+function spellings(v) {
+  const out = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [key, value] of Object.entries(v).slice(0, MAX_SPELLINGS)) {
+    const k = spellingText(key);
+    const s = spellingText(value);
+    if (k && s) out[k] = s;
+  }
+  return out;
+}
+
 function fail(reply, err, req) {
   if (err instanceof AssistantError) return reply.code(err.status).send({ error: err.message });
   // Message only: never log the request body (it holds transcript-derived text).
@@ -74,11 +90,11 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
     const world = req.body?.world;
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     // The GM can switch the local summary model off per world; anything but false keeps it on.
-    return { summary: await assistant.summary(world, { local: req.body?.local !== false }) };
+    return { summary: await assistant.summary(world, { local: req.body?.local !== false, names: spellings(req.body?.names) }) };
   }));
 
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
-    const { world, question, quick, target, depth, context, local, language } = req.body ?? {};
+    const { world, question, quick, target, depth, context, local, language, names } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
       return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
@@ -101,6 +117,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         context: context && typeof context === 'object' ? context : {},
         local: local !== false,
         language: typeof language === 'string' && LANGUAGE.test(language) ? language : undefined,
+        names: spellings(names),
         signal: controller.signal,
         onPrompt: (tokens, answeredBy) => {
           promptTokens = tokens;

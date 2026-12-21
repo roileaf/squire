@@ -28,6 +28,7 @@ export const SUMMARY_SYSTEM_PROMPT = [
   '- Cover the whole session; be complete but concise. Use plain text bullets under the requested headings.',
   '- Stay faithful to what was said. Mark guesses and unclear parts as uncertain.',
   '- Copy numbers, names and places exactly as they appear in the table talk or notes; never change a number or rename a place. Never add places, events or details that were not said.',
+  '- Write the names of the people at the table exactly as they appear before the colon in the table talk, in the same letters; never transliterate a name into another alphabet.',
   '- Under Characters met, list only characters played by the GM (NPCs), never the players or their characters.',
   '- Never include clock times or timestamps from the table talk.',
   '- Write Hebrew without vowel marks (niqqud).',
@@ -213,7 +214,8 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
 }
 
 // The model keeps English headings in a Hebrew summary unless told to translate them.
-const SUMMARY_HEADINGS = 'What happened, Places, Characters met, Decisions, Open threads, Improvised facts (translate these headings into the language of the summary and write only the translation, without the English)';
+// The [n] markers tell the bot which heading is which in any language ([5] and [6] are GM-only; see service.js).
+const SUMMARY_HEADINGS = '[1] What happened, [2] Places, [3] Characters met, [4] Decisions, [5] Open threads, [6] Improvised facts (translate these headings into the language of the summary and write only the translation, without the English; start each heading line with its marker, like "[2] <translated heading>")';
 // The recap the GM reads first: the story of the session, not a list of facts.
 const RECAP_RULE = 'Under What happened, tell the events in order, as the story of the session (who did what, where, and how it turned out); it is the longest section.';
 

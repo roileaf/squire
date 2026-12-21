@@ -169,7 +169,7 @@ test('a chosen answer language beats the question and table talk', () => {
 test('answerLanguage follows the typed question, else the table talk', () => {
   assert.equal(answerLanguage({ question: 'איך בוקן צריך להתייחס לשרשרת?' }), 'Hebrew');
   assert.equal(answerLanguage({ question: 'What does Bokken want?' }), 'English');
-  assert.equal(answerLanguage({ question: '', transcript: '[10:00:00] Roi: טוב, נכנסים לבקתה', now: '[10:01:00] Oded: מה זה?' }), 'Hebrew');
+  assert.equal(answerLanguage({ question: '', transcript: '[10:00:00] Roi: טוב, נכנסים לבקתה', now: '[10:01:00] Omer: מה זה?' }), 'Hebrew');
   assert.equal(answerLanguage({ question: '', transcript: '', now: '' }), null);
 });
 
@@ -202,7 +202,7 @@ test('summaryMergePrompt merges part notes into the five-heading draft', () => {
 
 test('summaries open with a chronological "What happened" recap', () => {
   for (const p of [summaryPrompt('[10:00:00] Ann: hi'), summaryPartPrompt('[10:00:00] Ann: hi', 1, 2), summaryMergePrompt(['a', 'b'])]) {
-    assert.match(p.volatile, /What happened, Places, Characters met, Decisions, Open threads, Improvised facts/);
+    assert.match(p.volatile, /\[1\] What happened, \[2\] Places, \[3\] Characters met, \[4\] Decisions, \[5\] Open threads, \[6\] Improvised facts/);
     assert.match(p.volatile, /in order/i);
   }
 });

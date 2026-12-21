@@ -62,11 +62,11 @@ async function findOrCreateNotes() {
 }
 
 /** Appends a dated entry to one of the notes pages (Sessions, Improvised, Notes). */
-export async function appendToNotes(pageName, text) {
+export async function appendToNotes(pageName, text, { sections = false } = {}) {
   const journal = await ensureNotesJournal();
   const page = journal.pages.getName(pageName);
   if (!page) throw new Error(`no page ${pageName}`);
-  const html = appendEntry(page.text?.content ?? '', { date: new Date().toLocaleString(), text });
+  const html = appendEntry(page.text?.content ?? '', { date: new Date().toLocaleString(), text, sections, makeId: () => foundry.utils.randomID() });
   await page.update({ 'text.content': html });
 }
 

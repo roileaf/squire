@@ -2,6 +2,7 @@ import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, linkTargets, pinOf } from './assistant-gather.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
+import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -102,6 +103,9 @@ function listenVocabulary() {
     game.journal.filter((j) => j.id !== notesId).map((j) => j.name),
   ]);
 }
+
+/** The GM's name spellings for speakers (the Name spellings window). */
+const spellings = () => spellingMap(getSetting('assistantNames'));
 
 /** The transcriber row: its state and which buttons fit it (only when the bot runs the transcriber). */
 function transcriberRow(stt) {
@@ -389,7 +393,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined },
+        { world: world(), question, quick, target, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined, names: spellings() },
         {
           signal: controller.signal,
           onResponse: (res) => {
@@ -550,7 +554,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.render({ parts: ['main'] });
     try {
       await this.#withBusy(async () => {
-        const { summary } = await botRequest('POST', '/api/assistant/summary', { world: world(), local: getSetting('assistantLocal')?.summary !== false });
+        const { summary } = await botRequest('POST', '/api/assistant/summary', { world: world(), local: getSetting('assistantLocal')?.summary !== false, names: spellings() });
         this.#summaryDraft = String(summary ?? '');
       });
     } finally {
@@ -563,7 +567,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const draft = (this.element.querySelector('textarea[name="summary"]')?.value ?? this.#summaryDraft ?? '').trim();
     if (!draft) return;
     await this.#withBusy(async () => {
-      await appendToNotes('Sessions', draft);
+      // "## 🔒 Heading" sections are saved as secret blocks: players who can open the notes don't see them.
+      await appendToNotes('Sessions', draft, { sections: true });
       this.#summaryDraft = null;
       ui.notifications.info(t('Saved'));
       await botRequest('POST', '/api/assistant/stop', { world: world() });

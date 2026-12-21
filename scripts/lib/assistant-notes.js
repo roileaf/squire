@@ -8,10 +8,74 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
-/** Appends a dated entry to a journal page's HTML. */
-export function appendEntry(html, { date, text }) {
-  const body = escapeHtml(text).replace(/\r?\n/g, '<br>');
-  return `${html ?? ''}<h3>${escapeHtml(date)}</h3><p>${body}</p>`;
+const paragraph = (lines) => {
+  const body = lines.join('\n').trim();
+  return body ? `<p>${escapeHtml(body).replace(/\r?\n/g, '<br>')}</p>` : '';
+};
+
+const randomId = () => Math.random().toString(36).slice(2, 18);
+
+/**
+ * Summary text → HTML: "## Heading" lines become headings; a "## 🔒 Heading" and what follows it,
+ * up to the next heading, is a secret block (players with access to the journal can't see it).
+ */
+function sectionsHtml(text, makeId) {
+  let out = '';
+  let lines = [];
+  let open = false;
+  const flush = () => {
+    out += paragraph(lines);
+    lines = [];
+  };
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const heading = /^##[ \t]+(.*?)[ \t]*$/.exec(line);
+    if (!heading) {
+      lines.push(line);
+      continue;
+    }
+    flush();
+    if (open) out += '</section>';
+    const locked = /^🔒[ \t]*/u.exec(heading[1]);
+    open = !!locked;
+    if (open) out += `<section class="secret" id="secret-${makeId()}">`;
+    out += `<h4>${escapeHtml(locked ? heading[1].slice(locked[0].length) : heading[1])}</h4>`;
+  }
+  flush();
+  if (open) out += '</section>';
+  return out;
+}
+
+/** Appends a dated entry to a journal page's HTML. sections: read "## " headings (see sectionsHtml). */
+export function appendEntry(html, { date, text, sections = false, makeId = randomId }) {
+  const body = sections ? sectionsHtml(text, makeId) : `<p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>`;
+  return `${html ?? ''}<h3>${escapeHtml(date)}</h3>${body}`;
+}
+
+/** Name spelling rows as typed → rows to save: trimmed, complete, one per name (any case; the last one wins). */
+export function spellingRows(rows) {
+  const out = new Map();
+  for (const row of rows ?? []) {
+    const name = String(row?.name ?? '').trim();
+    const spelled = String(row?.spelled ?? '').trim();
+    if (name && spelled) out.set(name.toLowerCase(), { name, spelled });
+  }
+  return [...out.values()];
+}
+
+/** Saved rows → { 'Discord name': 'spelling' }, as the bot takes it. */
+export const spellingMap = (rows) => Object.fromEntries(spellingRows(rows).map((r) => [r.name, r.spelled]));
+
+/** Rows plus an empty one for each speaker in the table talk ("[hh:mm:ss] Name: text") not listed yet. */
+export function withHeardNames(rows, lines) {
+  const out = [...rows];
+  const known = new Set(rows.map((r) => r.name.trim().toLowerCase()));
+  for (const line of lines ?? []) {
+    const name = /^\[[\d:]+\] ([^:]+):/.exec(line)?.[1].trim();
+    if (!name || known.has(name.toLowerCase())) continue;
+    known.add(name.toLowerCase());
+    out.push({ name, spelled: '' });
+  }
+  return out;
 }
 
 /** Plain tag strip. Unlike cleanText it keeps secret blocks: the notes journal is GM-only. */

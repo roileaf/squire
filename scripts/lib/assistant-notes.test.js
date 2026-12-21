@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText } from './assistant-notes.js';
+import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText, spellingMap, spellingRows, withHeardNames } from './assistant-notes.js';
 
 test('constants', () => {
   assert.deepEqual(NOTES_PAGES, ['Sessions', 'Improvised', 'Notes']);
@@ -17,6 +17,43 @@ test('appendEntry escapes HTML', () => {
   assert.ok(out.includes('&lt;script&gt;'));
   assert.ok(!out.includes('<script>'));
   assert.ok(out.includes('&amp;') && out.includes('&quot;') && out.includes('&#39;'));
+});
+
+test('appendEntry with sections: "## " lines are headings, 🔒 ones open a secret block until the next heading', () => {
+  let n = 0;
+  const makeId = () => `id${++n}`;
+  const text = 'Draft\n## What happened\n- a <b>\n- b\n\n## 🔒 Open threads\n- c\n## 🔒Improvised facts\n- d & e';
+  assert.equal(
+    appendEntry('<p>old</p>', { date: 'd', text, sections: true, makeId }),
+    '<p>old</p><h3>d</h3><p>Draft</p>'
+      + '<h4>What happened</h4><p>- a &lt;b&gt;<br>- b</p>'
+      + '<section class="secret" id="secret-id1"><h4>Open threads</h4><p>- c</p></section>'
+      + '<section class="secret" id="secret-id2"><h4>Improvised facts</h4><p>- d &amp; e</p></section>',
+  );
+});
+
+test('appendEntry with sections: no headings saves the text as before', () => {
+  assert.equal(appendEntry('', { date: 'd', text: 'a\nb', sections: true }), '<h3>d</h3><p>a<br>b</p>');
+});
+
+test('spellingRows trims rows and drops incomplete ones; the last spelling of a name wins', () => {
+  assert.deepEqual(
+    spellingRows([{ name: ' DANA ', spelled: ' דנה ' }, { name: 'x', spelled: '' }, { name: '', spelled: 'y' }, null, { name: 'A, B=C', spelled: 'אב' }, { name: 'dana', spelled: 'דינה' }]),
+    [{ name: 'dana', spelled: 'דינה' }, { name: 'A, B=C', spelled: 'אב' }],
+  );
+  assert.deepEqual(spellingRows(undefined), []);
+});
+
+test('spellingMap turns saved rows into the name → spelling map the bot takes', () => {
+  assert.deepEqual(spellingMap([{ name: 'DANA', spelled: 'דנה' }, { name: 'Omer', spelled: 'עומר' }]), { DANA: 'דנה', Omer: 'עומר' });
+  assert.deepEqual(spellingMap([]), {});
+});
+
+test('withHeardNames adds an empty row for each speaker not listed yet', () => {
+  const rows = [{ name: 'DANA', spelled: 'דנה' }];
+  const lines = ['[20:01:02] Dana: hello: there', '[20:01:05] Omer: hi', '[20:01:09] Omer: again', 'not a line'];
+  assert.deepEqual(withHeardNames(rows, lines), [{ name: 'DANA', spelled: 'דנה' }, { name: 'Omer', spelled: '' }]);
+  assert.deepEqual(withHeardNames([], undefined), []);
 });
 
 test('notesText keeps page headers and secret blocks', () => {

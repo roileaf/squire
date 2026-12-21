@@ -97,6 +97,21 @@ test('ask and summary pass local: false only when the module sends it', async ()
   assert.deepEqual(seen, [['ask', false], ['ask', true], ['ask', true], ['summary', false], ['summary', true]]);
 });
 
+test('ask and summary pass a cleaned name spelling map', async () => {
+  const seen = [];
+  const app = await server(fake({
+    ask: async function* (a) { seen.push(a.names); yield 'x'; },
+    summary: async (world, opts) => (seen.push(opts?.names), 'recap'),
+  }));
+  const post = (url, payload) => app.inject({ method: 'POST', url, headers: auth, payload });
+  const names = { DANA: 'דנה', Omer: ' עומר ', bad: 7, '': 'x', long: 'y'.repeat(100), 'a\nb': 'c', d: 'e:f' };
+  await post('/api/assistant/ask', { world: 'A', question: 'q', names });
+  await post('/api/assistant/summary', { world: 'A', names });
+  await post('/api/assistant/summary', { world: 'A', names: ['x'] });
+  const clean = { DANA: 'דנה', Omer: 'עומר' };
+  assert.deepEqual(seen, [clean, clean, {}]);
+});
+
 test('ask passes a plain language name and drops anything else', async () => {
   const seen = [];
   const app = await server(fake({ ask: async function* (a) { seen.push(a.language); yield 'x'; } }));

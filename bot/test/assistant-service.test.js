@@ -676,6 +676,38 @@ test('summary output loses stray Markdown: bold, headings and star bullets', asy
   assert.equal(await assistant.summary('w1'), 'Draft\n\nPlaces:\n- the hut\n  - nested bold word\n- kept');
 });
 
+test('summary heading markers become "## " headings, GM-only ones with a lock', async () => {
+  const text = '**[1] מה קרה**\n- הם הלכו.\n## [5] חוטים פתוחים:\n- מי?\n[6] Improvised facts (עובדות מומצאות)\n- אלדריק.';
+  const md = { provider: 'openai', async *ask() { yield text; } };
+  const { assistant, transcript } = setup({ summarizer: { llm: md, model: 'm' } });
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  assert.equal(await assistant.summary('w1'), '## מה קרה\n- הם הלכו.\n## 🔒 חוטים פתוחים\n- מי?\n## 🔒 עובדות מומצאות\n- אלדריק.');
+});
+
+test('summary prompt numbers the headings and marks names as written', async () => {
+  const { assistant, transcript, prompts } = setup();
+  transcript.add('w1', { userId: U1, name: 'Alice', text: 'a', at: Date.now() });
+  await assistant.summary('w1');
+  assert.match(prompts[0].volatile, /\[5\] Open threads/);
+  assert.match(prompts[0].volatile, /\[6\] Improvised facts/);
+  assert.match(prompts[0].system, /never transliterate/i);
+});
+
+test('summary and ask use the GM\'s name spellings for speakers', async () => {
+  const { assistant, transcript, prompts } = setup();
+  transcript.add('w1', { userId: U1, name: 'DANA', text: 'we go', at: Date.now() });
+  transcript.add('w1', { userId: U2, name: 'Bob', text: 'we fight the hydra', at: Date.now() });
+  await assistant.summary('w1', { names: { dana: 'דנה' } });
+  await collect(assistant.ask({ world: 'w1', question: 'q', names: { Dana: 'דנה' } }));
+  for (const p of prompts) {
+    assert.match(p.volatile, /דנה: we go/);
+    assert.doesNotMatch(p.volatile, /DANA/);
+    assert.match(p.volatile, /Bob: we fight the hydra/);
+  }
+  // The stored transcript keeps the Discord name.
+  assert.equal(transcript.lines('w1')[0].name, 'DANA');
+});
+
 test('summary output loses clock times the model copied from the table talk', async () => {
   const text = '- ברגע הסיום (09:38), הוחלט לקחת את קסטן.\n- הסשן הסתיים ב-09:43.\n- [20:00:01] אולג מדבר.\n- Ended at 21:15:30 sharp.\n- DC 23, 3 days, 20 bandits.';
   const md = { provider: 'openai', async *ask() { yield text; } };
