@@ -4,7 +4,7 @@
 
 Update the bot (the Foundry module is unchanged).
 
-- PF2e: new skill actions **Sense Motive** (Perception against the creature's Deception DC) and **Lie** (Deception against its Perception DC). Both are secret checks, so they're always rolled secretly and only the GM sees the result, even when Secret is off.
+- PF2e: new skill actions **Sense Motive** (Perception against the creature's Deception DC) and **Lie** (Deception against its Perception DC). Both are secret checks, so they're always rolled secretly and only the GM sees the result. The roll and request forms show **Secret: Always** for them.
 
 ## 1.1.8
 

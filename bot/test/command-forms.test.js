@@ -329,3 +329,21 @@ test('/kingdom check: Back returns to the menu', async () => {
   await h.onButton(back);
   assert.match(last(back).content, /What do you want to do/);
 });
+
+test('/roll form: Secret is locked on for a secret check', () => {
+  const rollables = [
+    { key: 'action:lie', label: 'Lie (Deception)', group: 'Skill Action', rule: 'pf2e-degrees', skillAction: 'lie' },
+    { key: 'skill:stealth', label: 'Stealth', group: 'Skill', rule: 'pf2e-degrees' },
+  ];
+  const d = newRollDraft({ id: 7 });
+  d.key = 'action:lie';
+  let p = rollFormPayload(d, { actorName: 'Valeros', rollables });
+  const btn = (payload) => comps(payload).find((c) => c.custom_id === 'dr:f:7:secret');
+  assert.equal(btn(p).label, 'Secret: Always');
+  assert.equal(btn(p).disabled, true);
+  assert.match(p.content, /🤫/);
+  d.key = 'skill:stealth';
+  p = rollFormPayload(d, { actorName: 'Valeros', rollables });
+  assert.equal(btn(p).label, 'Secret: Off');
+  assert.equal(btn(p).disabled, false);
+});

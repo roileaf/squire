@@ -176,6 +176,9 @@ export const defenseKey = (action) => (action.vs === 'perception' ? 'perception'
 const BY_SLUG = new Map(SKILL_ACTIONS.map((a) => [a.slug, a]));
 export const skillAction = (slug) => BY_SLUG.get(slug) ?? null;
 
+/** Whether a rollable key ("action:sense-motive") is a PF2e secret check, always rolled secretly. */
+export const secretCheck = (key) => String(key ?? '').startsWith('action:') && !!skillAction(String(key).slice(7))?.secret;
+
 /** "frightened" + 2 → "Frightened 2" */
 export const conditionName = ({ slug, value }) =>
   `${slug

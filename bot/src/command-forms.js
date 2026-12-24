@@ -3,6 +3,7 @@
 // code runs as if the options had been typed.
 import { groupsOf } from './request-form.js';
 import { penalty } from './rules.js';
+import { secretCheck } from './skill-actions.js';
 
 export const MODE_LABELS = { advantage: 'Advantage', disadvantage: 'Disadvantage', edge: 'Edge', bane: 'Bane', 'double-edge': 'Double Edge', 'double-bane': 'Double Bane' };
 
@@ -151,7 +152,9 @@ export function rollFormPayload(draft, { actorName = null, actors = [], rollable
   if (draft.gm && !draft.actor) return whoRollsPayload(id, actors);
   const r = rollables.find((x) => x.key === draft.key);
   const recentRolls = recent.map((k) => rollables.find((x) => x.key === k)).filter(Boolean).slice(0, 5);
-  const lines = ['**🎲 Roll**', `Rolling as: ${actorName ?? '—'}`, `Roll: ${rollSummary(draft, r, targets, auto)}${draft.secret ? ' 🤫' : ''}`];
+  // A secret check (Sense Motive, Lie) is rolled secretly anyway: the toggle shows that and can't turn it off.
+  const alwaysSecret = !!r && secretCheck(r.key);
+  const lines = ['**🎲 Roll**', `Rolling as: ${actorName ?? '—'}`, `Roll: ${rollSummary(draft, r, targets, auto)}${draft.secret || alwaysSecret ? ' 🤫' : ''}`];
   const rows = [];
   if (!rollables.length) lines.push('No rolls are synced for this character yet. The GM may need to open Foundry so it can sync.');
   else {
@@ -182,7 +185,9 @@ export function rollFormPayload(draft, { actorName = null, actors = [], rollable
     row(
       button(`${id}:go`, 'Roll', 3, { disabled: !r, emoji: '🎲' }),
       button(`${id}:more`, draft.gm ? 'Modifier / DC…' : 'Modifier…', 2, { disabled: !r }),
-      button(`${id}:secret`, `Secret: ${draft.secret ? 'On' : 'Off'}`, draft.secret ? 3 : 2),
+      alwaysSecret
+        ? button(`${id}:secret`, 'Secret: Always', 3, { disabled: true })
+        : button(`${id}:secret`, `Secret: ${draft.secret ? 'On' : 'Off'}`, draft.secret ? 3 : 2),
       ...(draft.gm ? [button(`${id}:actor`, 'Change roller', 2)] : []),
       button(`${id}:cancel`, 'Cancel', 4),
     ),

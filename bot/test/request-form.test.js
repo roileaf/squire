@@ -451,3 +451,19 @@ test('Draw Steel group check: the GM summary names the difficulty, not a DC', as
   assert.match(summary, /Difficulty: Hard/);
   assert.doesNotMatch(summary, /DC hard/);
 });
+
+test('Secret is locked on when every picked roll is a secret check (Sense Motive, Lie)', () => {
+  const PF = [
+    { key: 'action:sense-motive', label: 'Sense Motive (Perception)', group: 'Skill Action', rule: 'pf2e-degrees', skillAction: 'sense-motive' },
+    { key: 'skill:stealth', label: 'Stealth', group: 'Skill', rule: 'pf2e-degrees' },
+  ];
+  const data = { players: [{ discordId: A, name: 'Kai' }], rollables: PF, targets: [] };
+  const d = newDraft({ id: 7, worldId: 'w', gmId: GM, playerId: A });
+  d.keys = ['action:sense-motive'];
+  const secret = (draft) => comps(formPayload(draft, data)).find((c) => c.custom_id === 'dr:rqf:7:secret');
+  assert.equal(secret(d).label, 'Secret: Always');
+  assert.equal(secret(d).disabled, true);
+  d.keys = ['action:sense-motive', 'skill:stealth'];
+  assert.equal(secret(d).label, 'Secret: Off');
+  assert.equal(secret(d).disabled, false);
+});

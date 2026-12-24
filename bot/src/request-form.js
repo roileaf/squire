@@ -1,4 +1,4 @@
-import { skillAction, defenseKey } from './skill-actions.js';
+import { skillAction, defenseKey, secretCheck } from './skill-actions.js';
 // The /request form: a private message with menus (player, category, rolls, target), toggles and Send.
 // A draft holds what the GM picked so far; formPayload renders it.
 
@@ -135,11 +135,15 @@ export function formPayload(draft, { players, rollables, targets }) {
     rows.push(row(select(`${id}:target`, 'Target creature (attacks and skill actions)', opts.map((o) => ({ ...o, ...(o.value === (draft.targetTokenId ?? '-') && draft.targetTokenId ? { default: true } : {}) })))));
   }
   const ready = !!draft.playerId && draft.keys.length > 0;
+  // Only secret checks picked: they're rolled secretly anyway, so the toggle can't turn that off.
+  const alwaysSecret = draft.keys.length > 0 && draft.keys.every(secretCheck);
   rows.push(
     row(
       button(`${id}:dcs`, setLabel, 1, { disabled: !open.length, emoji: '🎯' }),
       button(`${id}:pickone`, `Pick one: ${draft.pickOne ? 'On' : 'Off'}`, draft.pickOne ? 3 : 2, { disabled: draft.keys.length < 2 && !draft.pickOne }),
-      button(`${id}:secret`, `Secret: ${draft.secret ? 'On' : 'Off'}`, draft.secret ? 3 : 2),
+      alwaysSecret
+        ? button(`${id}:secret`, 'Secret: Always', 3, { disabled: true })
+        : button(`${id}:secret`, `Secret: ${draft.secret ? 'On' : 'Off'}`, draft.secret ? 3 : 2),
       button(`${id}:send`, 'Send', 3, { disabled: !ready, emoji: '🎲' }),
       button(`${id}:cancel`, 'Cancel', 4),
     ),
