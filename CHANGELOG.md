@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.9
 
 Update the bot (the Foundry module is unchanged).
 
