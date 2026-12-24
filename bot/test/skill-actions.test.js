@@ -39,3 +39,26 @@ test('new actions have four outcomes, and Bon Mot conditions are text only', () 
   assert.match(skillAction('bon-mot').effects[3].text, /−3/);
   assert.match(skillAction('make-an-impression').effects[0].text, /worsens/);
 });
+
+test('Sense Motive comes from Perception, against the Deception DC, and is secret', () => {
+  const withPerception = [...pc, { key: 'perception', label: 'Perception', group: 'Perception', dice: 'd20', mod: 11, rule: 'pf2e-degrees', modes: [] }];
+  const sense = skillActionRollables(withPerception).find((r) => r.key === 'action:sense-motive');
+  assert.equal(sense.label, 'Sense Motive (Perception)');
+  assert.equal(sense.mod, 11);
+  assert.equal(sense.variants, undefined);
+  assert.ok(!skillActionRollables(pc).some((r) => r.key === 'action:sense-motive'));
+  assert.equal(defenseKey(skillAction('sense-motive')), 'skill:deception');
+  assert.equal(skillAction('sense-motive').secret, true);
+  assert.equal(skillAction('sense-motive').effects.length, 4);
+  assert.match(skillAction('sense-motive').effects[3].text, /intentions/);
+});
+
+test('Lie is Deception against the Perception DC, and is secret', () => {
+  const lie = skillActionRollables(pc).find((r) => r.key === 'action:lie');
+  assert.equal(lie.label, 'Lie (Deception)');
+  assert.equal(lie.mod, 9);
+  assert.equal(defenseKey(skillAction('lie')), 'perception');
+  assert.equal(skillAction('lie').secret, true);
+  assert.equal(skillAction('lie').effects.length, 4);
+  assert.match(skillAction('lie').effects[1].text, /\+4/);
+});

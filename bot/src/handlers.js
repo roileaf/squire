@@ -130,6 +130,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     );
   }
 
+  /** Secret-check skill actions (Sense Motive, Lie) are always rolled secretly, whatever was asked. */
+  const secretAction = (rollable) => !!skillAction(rollable?.skillAction)?.secret;
+
   /** Store a roll, post it (public or secret), DM GMs when relevant. */
   async function postRoll(i, partial, { worldId, actorId, secret = false, components = () => [], dmGms = true } = {}) {
     // The GM set the DC up front and the roll is public: show the outcome at once (never the DC).
@@ -631,9 +634,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     delete member.rollId;
     await store.updateRequest(request.id, { members: request.members });
     let partial = requestPartial(request, rollable, idx, actor);
+    const secret = !!request.secret || secretAction(rollable);
     let roll;
     try {
-      roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret: request.secret, dmGms: !!rollable.skillAction, components: heroButton(request.worldId, actor, partial, request.secret) });
+      roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret, dmGms: !!rollable.skillAction, components: heroButton(request.worldId, actor, partial, secret) });
     } catch (err) {
       delete member.rolls[idx];
       await store.updateRequest(request.id, { members: request.members });
@@ -1109,7 +1113,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       if (isInitiative) partial = { ...partial, needs: null, initiative: true, label: rollable.key === 'initiative' ? partial.label : `${partial.label} (Initiative)` };
       // Creature rolls stay hidden unless the GM says secret:false.
       const secretOpt = i.options.getBoolean('secret');
-      const secret = actor.npc ? secretOpt !== false : !!secretOpt;
+      const secret = (actor.npc ? secretOpt !== false : !!secretOpt) || secretAction(rollable);
       const components = rollable.rule === 'spell-save' ? areaMenu(worldId, actor, target, rollable) : heroButton(worldId, actor, partial, secret);
       let roll = await postRoll(i, partial, { worldId, actorId: actor.actorId, secret, components });
       if (isInitiative) {
@@ -1567,7 +1571,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       let roll;
       try {
         const partial = requestPartial(request, rollable, idx, actor);
-        roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret: request.secret, components: heroButton(request.worldId, actor, partial, request.secret) });
+        const secret = !!request.secret || secretAction(rollable);
+        roll = await postRoll(i, { ...partial, requestId: request.id }, { worldId: request.worldId, actorId: actor.actorId, secret, components: heroButton(request.worldId, actor, partial, secret) });
       } catch (err) {
         await store.updateRequest(id, { rolls });
         throw err;

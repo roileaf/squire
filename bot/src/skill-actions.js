@@ -1,6 +1,6 @@
 // PF2e skill actions rolled against a creature's DC (10 + its save or Perception modifier).
 // effects[degree]: what happens on critical failure (0) … critical success (3). `target` conditions
-// go on the creature, `self` conditions on the one who rolled.
+// go on the creature, `self` conditions on the one who rolled. `secret`: PF2e secret checks; only the GM sees the result.
 
 const prone = [{ slug: 'prone' }];
 const none = { text: 'No effect' };
@@ -118,6 +118,34 @@ export const SKILL_ACTIONS = [
     ],
   })),
   {
+    slug: 'lie',
+    label: 'Lie',
+    skill: 'deception',
+    vs: 'perception',
+    secret: true,
+    effects: [
+      { text: "It doesn't believe you, and gets +4 against your lies for the rest of the conversation" },
+      { text: "It doesn't believe you, and gets +4 against your lies for the rest of the conversation" },
+      { text: 'It believes you' },
+      { text: 'It believes you' },
+    ],
+    note: 'Usually rolled against everyone listening',
+  },
+  {
+    slug: 'sense-motive',
+    label: 'Sense Motive',
+    skill: 'perception',
+    vs: 'deception',
+    secret: true,
+    effects: [
+      { text: 'You get the wrong idea about its intentions' },
+      { text: "If it's deceiving you, you believe what it wants you to; otherwise it seems to be behaving normally" },
+      { text: "You can tell whether it's behaving normally, but not what it intends or what it lied about" },
+      { text: 'You learn its true intentions and get a solid idea of any lies it told' },
+    ],
+    note: "Can't be tried again on the same creature for a while",
+  },
+  {
     slug: 'make-an-impression',
     label: 'Make an Impression',
     skill: 'diplomacy',
@@ -162,13 +190,14 @@ export function actionEffect(roll) {
   return action.effects[roll.degree] ?? null;
 }
 
-/** Skill action rollables for a PF2e actor, from its skill checks (attack actions get MAP; feat actions need the feat). */
+/** Skill action rollables for a PF2e actor, from its skill checks or Perception (attack actions get MAP; feat actions need the feat). */
 export function skillActionRollables(rollables, actor = {}) {
   const out = [];
   const feats = new Set(actor?.feats ?? []);
   for (const action of SKILL_ACTIONS) {
     if (action.feat && !feats.has(action.feat)) continue;
-    const skill = rollables.find((r) => r.key === `skill:${action.skill}` && r.rule === 'pf2e-degrees');
+    const key = action.skill === 'perception' ? 'perception' : `skill:${action.skill}`;
+    const skill = rollables.find((r) => r.key === key && r.rule === 'pf2e-degrees');
     if (!skill) continue;
     const mod = Number(skill.mod) || 0;
     out.push({

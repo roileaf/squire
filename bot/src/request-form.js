@@ -14,7 +14,7 @@ const row = (...components) => ({ type: 1, components });
 const select = (custom_id, placeholder, options, extra = {}) => ({ type: 3, custom_id, placeholder, options, ...extra });
 const cut = (s, n = 100) => String(s).slice(0, n);
 
-const STAT_NAMES = { perception: 'Perception', 'save:fortitude': 'Fortitude', 'save:reflex': 'Reflex', 'save:will': 'Will', 'skill:athletics': 'Athletics' };
+const STAT_NAMES = { perception: 'Perception', 'save:fortitude': 'Fortitude', 'save:reflex': 'Reflex', 'save:will': 'Will', 'skill:athletics': 'Athletics', 'skill:deception': 'Deception' };
 
 /** What the target gives a covered roll: "AC 18", "Will DC 23", or that the GM sets it (no synced defense). */
 function targetNumber(token, key, attack) {

@@ -1514,6 +1514,30 @@ test('skill action with a target has no target menu', async () => {
   assert.ok(!menuIn(client.sent.at(-1).payload, 'dr:tgt:'));
 });
 
+test('Sense Motive is always secret: the player sees no outcome, the GM gets it vs the Deception DC', async () => {
+  const snap = structuredClone(store.getSnapshot('kingmaker'));
+  snap.targets[0].rollables.push({ key: 'skill:deception', label: 'Deception', mod: 6 });
+  await store.setSnapshot(snap);
+  const r = roll(A, { what: 'action:sense-motive', target: 't1', secret: false });
+  await h.onCommand(r);
+  assert.ok(isEphemeral(r.calls.replies[0]));
+  assert.equal(r.calls.replies[0].content, '🤫 Rolled secretly; the GM has the result.');
+  const saved = store.getRoll(1);
+  assert.equal(saved.secret, true);
+  assert.equal(saved.skillAction, 'sense-motive');
+  assert.equal(saved.dc, 16); // 10 + Deception 6
+  assert.match(allText(client.sent.at(-1).payload.embeds[0]), /behaving normally/);
+});
+
+test('/request Sense Motive: the player rolls secretly even though the GM left Secret off', async () => {
+  await requestVia({ player: A, what: 'action:sense-motive' }, GM);
+  const p = btn('dr:req:1', A);
+  p.channelId = 'kchan';
+  await h.onButton(p);
+  assert.equal(store.getRoll(1).secret, true);
+  assert.equal(p.calls.replies[0].content, '🤫 Rolled secretly; the GM has the result.');
+});
+
 test('/request a skill action against a creature: its DC is used, the outcome stays with the GM', async () => {
   await requestVia({ player: A, what: 'action:trip', target: 't1' }, GM);
   const press = btn('dr:req:1', A);
