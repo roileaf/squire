@@ -307,3 +307,16 @@ test('pinned items are reference, not a role to play, in both prompts', () => {
     assert.match(p.system, /player characters?[^\n]*not NPCs/i);
   }
 });
+
+test('summary prompts say how the characters are spelled, and only when the GM set spellings', () => {
+  const talk = '[10:00:00] Dana: עד בודק את הפתח';
+  const characters = { Ed: 'אד', Amiri: 'אמירי' };
+  for (const p of [summaryPrompt(talk, { characters }), summaryPartPrompt(talk, 1, 2, { characters }), summaryMergePrompt(['a'], talk, { characters })]) {
+    assert.match(p.volatile, /Ed = אד, Amiri = אמירי/);
+    assert.match(p.volatile, /misheard/);
+    assert.match(p.volatile, /Write your entire answer in Hebrew[^\n]*$/, 'the language stays the last word');
+  }
+  for (const p of [summaryPrompt(talk), summaryPartPrompt(talk, 1, 2, { characters: {} }), summaryMergePrompt(['a'], talk)]) {
+    assert.doesNotMatch(p.volatile, /misheard/);
+  }
+});

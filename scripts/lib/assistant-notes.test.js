@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText, spellingMap, spellingRows, withHeardNames } from './assistant-notes.js';
+import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText, spellingMap, spellingRows, withCharacters, withHeardNames } from './assistant-notes.js';
 
 test('constants', () => {
   assert.deepEqual(NOTES_PAGES, ['Sessions', 'Improvised', 'Notes']);
@@ -66,4 +66,13 @@ test('notesText keeps page headers and secret blocks', () => {
   assert.ok(out.includes('Met the king. Fine & well.'));
   assert.ok(out.includes('Traitor is Bob'));
   assert.ok(!out.includes('<'));
+});
+
+test('withCharacters adds an empty row for each character not listed yet', () => {
+  const rows = [{ name: 'amiri', spelled: 'אמירי' }];
+  assert.deepEqual(withCharacters(rows, ['Amiri', 'Bo "Red" Baker', 'Bo "Red" Baker', '', 'A: B', undefined]), [
+    { name: 'amiri', spelled: 'אמירי' },
+    { name: 'Bo "Red" Baker', spelled: '' },
+  ]);
+  assert.equal(rows.length, 1, 'the saved rows are left alone');
 });

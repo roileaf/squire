@@ -1,10 +1,10 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest } from './api.js';
-import { spellingRows, withHeardNames } from './lib/assistant-notes.js';
+import { spellingRows, withCharacters, withHeardNames } from './lib/assistant-notes.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
-/** GM window: how the live assistant writes each speaker's name (Discord name → spelling). */
+/** GM window: how the live assistant writes the names of speakers (as on Discord) and characters. */
 export class SpellingsApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: `${MODULE_ID}-spellings`,
@@ -23,10 +23,18 @@ export class SpellingsApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _prepareContext() {
     if (!this.#rows) {
-      this.#rows = withHeardNames(getSetting('assistantNames') ?? [], await SpellingsApp.#recentLines());
+      const heard = withHeardNames(getSetting('assistantNames') ?? [], await SpellingsApp.#recentLines());
+      this.#rows = withCharacters(heard, SpellingsApp.#characters());
       if (!this.#rows.length) this.#rows.push({ name: '', spelled: '' });
     }
     return { rows: this.#rows };
+  }
+
+  /** The characters to suggest: the party's (systems that have one) and those the players are assigned. */
+  static #characters() {
+    const party = [...(game.actors.party?.members ?? [])].filter((a) => a?.type === 'character');
+    const assigned = game.users.filter((u) => !u.isGM && u.character).map((u) => u.character);
+    return [...party, ...assigned].map((a) => a.name);
   }
 
   /** The table talk the bot heard last, to suggest speakers. Only a convenience: none when the bot is off. */

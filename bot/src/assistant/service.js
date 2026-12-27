@@ -34,6 +34,11 @@ function respell(lines, names) {
     return spelled ? { ...l, name: spelled } : l;
   });
 }
+/** The spellings that are no speaker's: the names of characters, for the summary to look out for. */
+function characterSpellings(lines, names) {
+  const speakers = new Set(lines.map((l) => String(l.name ?? '').trim().toLowerCase()));
+  return Object.fromEntries(Object.entries(names ?? {}).filter(([name]) => !speakers.has(name.trim().toLowerCase())));
+}
 
 const NOW_MS = 3 * MIN_MS;
 const NOW_LINES = 8;
@@ -362,7 +367,9 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
   }
 
   async function summary(world, { local = true, names } = {}) {
-    const heard = respell(transcript.lines(world), names);
+    const said = transcript.lines(world);
+    const heard = respell(said, names);
+    const characters = characterSpellings(said, names);
     if (!heard.length) throw new AssistantError('Nothing was transcribed yet.', 400);
     // Dice, turns and snack talk stay out of the summary (copies; the transcript keeps them). All chatter: use it as is.
     const story = heard.map((l) => ({ ...l, text: stripChatter(l.text) })).filter((l) => l.text);
@@ -377,20 +384,20 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     };
     const all = transcript.format(lines);
     if (!(chunkChars > 0) || all.length <= chunkChars) {
-      return plainSummary(await run(summaryPrompt(all), SUMMARY_MAX_TOKENS));
+      return plainSummary(await run(summaryPrompt(all, { characters }), SUMMARY_MAX_TOKENS));
     }
     const parts = chunkLines(lines, transcript.format, chunkChars);
     let notes = [];
-    for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length), PART_MAX_TOKENS));
+    for (let i = 0; i < parts.length; i++) notes.push(await run(summaryPartPrompt(transcript.format(parts[i]), i + 1, parts.length, { characters }), PART_MAX_TOKENS));
     // Too many notes for one merge (a 3-4 hour session): merge neighbours in rounds until they fit.
     while (notes.length > 2 && notes.join('\n\n').length > chunkChars) {
       const merged = [];
       for (const group of groupNotes(notes, chunkChars)) {
-        merged.push(group.length === 1 ? group[0] : await run(summaryMergePrompt(group, all, { final: false }), PART_MAX_TOKENS));
+        merged.push(group.length === 1 ? group[0] : await run(summaryMergePrompt(group, all, { final: false, characters }), PART_MAX_TOKENS));
       }
       notes = merged;
     }
-    return plainSummary(await run(summaryMergePrompt(notes, all), SUMMARY_MAX_TOKENS));
+    return plainSummary(await run(summaryMergePrompt(notes, all, { characters }), SUMMARY_MAX_TOKENS));
   }
 
   async function onVoiceStateUpdate(oldState, newState) {

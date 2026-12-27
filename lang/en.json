@@ -159,8 +159,8 @@
       },
       "Spellings": {
         "Title": "Live assistant name spellings",
-        "Hint": "How to write each person's name in answers and session summaries. Names without a spelling are kept as Discord shows them. People heard recently are added to the list for you.",
-        "Discord": "Name on Discord",
+        "Hint": "How to write names in session summaries. For people, use the name Discord shows; their spelling is used in answers too. For characters, such as Ed, the summary also looks out for the name misheard as another word that sounds the same. People heard recently and the party's characters are added to the list for you.",
+        "Discord": "Discord name or character",
         "Spelling": "Write it as",
         "Add": "Add name",
         "Remove": "Remove",

@@ -62,7 +62,7 @@ export function spellingRows(rows) {
   return [...out.values()];
 }
 
-/** Saved rows → { 'Discord name': 'spelling' }, as the bot takes it. */
+/** Saved rows → { 'name': 'spelling' }, as the bot takes it. */
 export const spellingMap = (rows) => Object.fromEntries(spellingRows(rows).map((r) => [r.name, r.spelled]));
 
 /** Rows plus an empty one for each speaker in the table talk ("[hh:mm:ss] Name: text") not listed yet. */
@@ -72,6 +72,19 @@ export function withHeardNames(rows, lines) {
   for (const line of lines ?? []) {
     const name = /^\[[\d:]+\] ([^:]+):/.exec(line)?.[1].trim();
     if (!name || known.has(name.toLowerCase())) continue;
+    known.add(name.toLowerCase());
+    out.push({ name, spelled: '' });
+  }
+  return out;
+}
+
+/** Rows plus an empty one for each character not listed yet. A name with a colon can't be saved, so it isn't offered. */
+export function withCharacters(rows, names) {
+  const out = [...rows];
+  const known = new Set(rows.map((r) => r.name.trim().toLowerCase()));
+  for (const raw of names ?? []) {
+    const name = String(raw ?? '').trim();
+    if (!name || name.includes(':') || known.has(name.toLowerCase())) continue;
     known.add(name.toLowerCase());
     out.push({ name, spelled: '' });
   }

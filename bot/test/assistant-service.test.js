@@ -708,6 +708,14 @@ test('summary and ask use the GM\'s name spellings for speakers', async () => {
   assert.equal(transcript.lines('w1')[0].name, 'DANA');
 });
 
+test('a spelling that is no speaker\'s goes to the summary as a character\'s', async () => {
+  const { assistant, transcript, prompts } = setup();
+  transcript.add('w1', { userId: U1, name: 'DANA', text: 'we open the door', at: Date.now() });
+  await assistant.summary('w1', { names: { dana: 'דנה', Ed: 'אד' } });
+  assert.match(prompts[0].volatile, /Ed = אד/);
+  assert.doesNotMatch(prompts[0].volatile, /dana = /i, 'a speaker is respelled in the talk itself');
+});
+
 test('summary output loses clock times the model copied from the table talk', async () => {
   const text = '- ברגע הסיום (09:38), הוחלט לקחת את קסטן.\n- הסשן הסתיים ב-09:43.\n- [20:00:01] אולג מדבר.\n- Ended at 21:15:30 sharp.\n- DC 23, 3 days, 20 bandits.';
   const md = { provider: 'openai', async *ask() { yield text; } };
