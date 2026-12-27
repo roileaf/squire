@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.10
+
+Update the bot (the Foundry module is unchanged), then run `npm run register` in the bot folder once: `/r` has changed.
+
+- `/r` is typed on one line now, with an optional note in quotes that titles the roll: `/r 1d20+5 "upkeep"`. Straight, curly and Hebrew quotes work. It also has a `secret` option. It no longer opens a pop-up.
+- `/request` picks the player for you when only one is listed. You can still change it.
+- Fixed "The application did not respond" on a busy Windows PC. A bot started by a scheduled task runs below normal priority, so other programs could leave it without CPU time for longer than the 3 seconds Discord allows. The bot now raises its own priority when it starts.
+- A command that reaches the bot after Discord has already reported it failed is now ignored. Before, it could still roll and send the result to Foundry without showing it in Discord.
+- `/request` no longer waits more than 1.5 seconds for Discord to say who is in the thread.
+- The bot's log now says when the Discord connection drops and comes back.
+
 ## 1.1.9
 
 Update the bot (the Foundry module is unchanged).
