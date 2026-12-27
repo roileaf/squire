@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.11
+
+Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
+
+- **Characters' names in session summaries.** A short name can be transcribed as an everyday word that sounds the same: in Hebrew, Ed became "עד" (until) through a whole summary. The Live assistant name spellings window now takes characters too, and suggests the party's. The summary writes them the way you spelled them, and leaves the word alone where it is just the word.
+- **Pasted `/r` lines can be rolled.** Discord sends a command pasted as a whole line as an ordinary message, so `/r 1d20+5 "upkeep"` did nothing. Set `TYPED_ROLLS=on` in the bot's `.env` and turn on Message Content Intent in Discord's developer portal, and the bot rolls those too, up to 10 lines at once. It is off by default, because the intent lets the bot read the messages in every channel it can see. It only looks for messages that start with `/r`.
+
 ## 1.1.10
 
 Update the bot (the Foundry module is unchanged), then run `npm run register` in the bot folder once: `/r` has changed.
