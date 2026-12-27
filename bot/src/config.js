@@ -19,6 +19,7 @@ export function loadConfig(env = process.env, { registerOnly = false } = {}) {
     foundryOrigin: env.FOUNDRY_ORIGIN,
     gmIds: env.GM_DISCORD_IDS ? idSet(env.GM_DISCORD_IDS) : new Set(),
     allowedChannels: env.ALLOWED_CHANNEL_IDS ? idSet(env.ALLOWED_CHANNEL_IDS) : null,
+    typedRolls: env.TYPED_ROLLS === 'on',
     port: Number(env.PORT) || 8787,
     dataDir: env.DATA_DIR || './data',
   };

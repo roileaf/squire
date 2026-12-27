@@ -1,4 +1,5 @@
 import { DiceError, rollFormula, splitNote } from './dice.js';
+import { typedRolls } from './typed-rolls.js';
 import { resolveActor, findRollable, listRollables, previewChoices, rollablesOf, snapshotAgeDays } from './actors.js';
 import { rollRollable, damagePartial, judge, penalty, saveMultiplier } from './rules.js';
 import { skillAction, actionEffect, defenseKey } from './skill-actions.js';
@@ -1838,6 +1839,27 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         if (a.type === 'recovery') patch = { recoveryState: a.state, recoveryError: a.error ?? null };
         if (!patch) continue;
         await refreshGmDms(await store.updateRoll(a.rollId, patch));
+      }
+    },
+
+    /** A chat message: rolls the "/r …" lines pasted in it, as replies. No 3 s limit here, so late ones count. */
+    async onMessage(m) {
+      if (m.author?.bot || !m.guildId || !inAllowedChannel(m)) return;
+      for (const formula of typedRolls(m.content)) {
+        let sent = null;
+        const send = async (payload) => {
+          sent = await m.reply({ ...payload, allowedMentions: { parse: [], repliedUser: false } });
+          return sent;
+        };
+        const i = { user: m.author, guildId: m.guildId, channelId: m.channelId, channel: m.channel, options: optionsOf({ formula }), reply: send, fetchReply: async () => sent };
+        try {
+          await commandHandlers.r(i).catch((err) => {
+            if (!(err instanceof UserError)) throw err;
+            return send({ content: err.message });
+          });
+        } catch (err) {
+          log.error?.('[squire] pasted /r:', err?.message ?? err);
+        }
       }
     },
 

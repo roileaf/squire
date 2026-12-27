@@ -110,6 +110,7 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 | `/hero player [amount]` | GMs | Gives a player Hero Points (default 1; negative takes them away), applied in Foundry |
 | `/link` | anyone | Shows your Discord ID, this channel's ID and your character in this campaign |
 
+- **Pasting `/r 1d20+5 "upkeep"` as a whole line** sends an ordinary message in Discord, not a command. Paste the part after `/r` instead, or set `TYPED_ROLLS=on` in `.env` and turn on **Message Content Intent** for the bot in Discord's developer portal (Bot > Privileged Gateway Intents). The bot then rolls such messages too, up to 10 lines at once. The intent lets it read messages in every channel it can see; it only looks for messages that start with `/r`.
 - **`mode`** only offers options that fit the roll: advantage/disadvantage (5e, Daggerheart), or edge/bane/double edge/double bane (Draw Steel).
 - **`variant`** picks an alternate attack, e.g. MAP 2 or MAP 3 in PF2e.
 - GMs can add `pc:` to roll as any synced character, and can press anyone's Damage, Critical and `/request` Roll buttons.

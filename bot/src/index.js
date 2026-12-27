@@ -1,11 +1,12 @@
 import os from 'node:os';
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { Client, Events, GatewayIntentBits, REST, Routes } from 'discord.js';
 import { loadConfig, loadDotEnv, insideFoundryModule } from './config.js';
 import { createStore } from './store.js';
 import { createSearchStore } from './search-store.js';
 import { createMapStore } from './map-store.js';
 import { buildServer } from './http.js';
 import { createHandlers } from './handlers.js';
+import { canReadMessages } from './typed-rolls.js';
 import { readAssistantConfig, startAssistant } from './assistant/startup.js';
 
 if (insideFoundryModule(process.cwd()) && process.env.ALLOW_INSIDE_FOUNDRY !== '1') {
@@ -35,6 +36,17 @@ const maps = await createMapStore(config.dataDir);
 const acfg = readAssistantConfig(process.env);
 const intents = [GatewayIntentBits.Guilds];
 if (acfg.enabled) intents.push(GatewayIntentBits.GuildVoiceStates);
+let typedRolls = false;
+if (config.typedRolls) {
+  try {
+    const app = await new REST({ timeout: 10_000 }).setToken(config.discordToken).get(Routes.currentApplication());
+    typedRolls = canReadMessages(app.flags);
+    if (!typedRolls) console.warn('[squire] TYPED_ROLLS is on, but Message Content Intent is off (Discord developer portal > Bot). Pasted /r messages are ignored.');
+  } catch (err) {
+    console.warn('[squire] Could not check Message Content Intent, so pasted /r messages are ignored:', err?.message ?? 'error');
+  }
+  if (typedRolls) intents.push(GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent);
+}
 const client = new Client({ intents });
 const handlers = createHandlers({ store, search, maps, gmIds: config.gmIds, allowedChannels: config.allowedChannels, client });
 
@@ -73,7 +85,8 @@ client.on(Events.InteractionCreate, (i) => {
   if (i.isStringSelectMenu()) return handlers.onSelect(i);
   if (i.isModalSubmit()) return handlers.onModal(i);
 });
-client.once(Events.ClientReady, (c) => console.log(`[squire] Logged in to Discord as ${c.user.tag}`));
+if (typedRolls) client.on(Events.MessageCreate, (m) => handlers.onMessage(m));
+client.once(Events.ClientReady, (c) => console.log(`[squire] Logged in to Discord as ${c.user.tag}${typedRolls ? ' (pasted /r messages are rolled too)' : ''}`));
 // Commands used while the connection is down arrive too late to answer, so the log says when that was.
 const connection = (text) => console.log(`[squire] ${new Date().toISOString()} Discord connection ${text}`);
 client.on(Events.ShardReconnecting, () => connection('lost, reconnecting'));
