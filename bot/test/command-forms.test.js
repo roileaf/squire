@@ -39,9 +39,37 @@ const last = (i) => i.calls.updates.at(-1);
 /** Pop-up field ids (inside label components). */
 const modalFields = (m) => m.components.map((c) => c.component?.custom_id ?? c.components?.[0]?.custom_id);
 
-test('no command has options any more (except /kingdom: its forms replace the subcommands)', () => {
-  for (const c of commands) assert.ok(!c.options?.length, `/${c.name} still has options`);
+test('no command has options any more, except /r (typed on one line)', () => {
+  for (const c of commands) if (c.name !== 'r') assert.ok(!c.options?.length, `/${c.name} still has options`);
 });
+
+test('/r takes the dice first and required, so they can be typed right after the command', () => {
+  const [formula, secret] = commands.find((c) => c.name === 'r').options;
+  assert.deepEqual([formula.name, formula.type, formula.required], ['formula', 3, true]);
+  assert.deepEqual([secret.name, secret.type, !!secret.required], ['secret', 5, false]);
+  for (const o of [formula, secret]) assert.ok(o.description.length <= 100);
+});
+
+for (const [typed, label] of [
+  ['1d20+5 "upkeep up"', 'upkeep up'],
+  ['1d20+5 \u201Cupkeep up\u201D', 'upkeep up'], // phone keyboards curl the quotes
+  ["1d20+5 'upkeep up'", 'upkeep up'],
+  ['1d20+5 "Ezren\'s upkeep"', "Ezren's upkeep"],
+  ['1d20+5 "upkeep', 'upkeep'],
+  ['1d20+5 ""', '1d20+5'],
+  ['1d20+5', '1d20+5'],
+]) {
+  test(`/r ${typed} is titled ${label}`, async () => {
+    const i = makeInteraction({ commandName: 'r', userId: A, channelId: 'kchan', values: { formula: typed } });
+    await h.onCommand(i);
+    const roll = store.getRoll(1);
+    assert.equal(roll.formula, '1d20+5');
+    assert.equal(roll.label, label);
+    const embed = i.calls.replies[0].embeds[0];
+    assert.equal(embed.title, `🎲 ${label}`);
+    assert.match(embed.description, /1d20 \[\d+\] \+ 5/);
+  });
+}
 
 // --- /r ---
 

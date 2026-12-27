@@ -20,7 +20,7 @@ Works with **Pathfinder 2e, Starfinder 2e, D&D 5e, Draw Steel and Daggerheart**,
 
 ## Features
 
-- **`/roll` anything your character can roll.** The form's roll list covers checks, saves, skills, attacks, spells and abilities, with MAP, advantage, edges and banes, and Hope and Fear. `/r` rolls free dice.
+- **`/roll` anything your character can roll.** The form's roll list covers checks, saves, skills, attacks, spells and abilities, with MAP, advantage, edges and banes, and Hope and Fear. `/r` rolls free dice, with a note if you like: `/r 1d20+5 "upkeep"`.
 - **DCs stay private.** Every roll is DM'd to the GM, who sets the DC or difficulty and can **reveal** just the outcome. `/request` asks one player or the whole party for a roll.
 - **Combat, without opening Foundry** (PF2e/SF2e, and D&D 5e for most of it):
   - attacks judged against a target's AC, with damage requested automatically on a hit;

@@ -103,7 +103,7 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 |---|---|---|
 | `/roll what [mode] [variant] [modifier] [secret] [target] [initiative]` | players | Anything the character can roll: skills, saves, attacks, spells, abilities |
 | `/roll … npc: [target:pc] [dc]` | GMs | Roll as a creature on the active scene (secret by default) |
-| `/r formula [secret]` | anyone | Free dice, e.g. `4d6kh3`, `2d6+3` |
+| `/r formula [secret]` | anyone | Free dice, e.g. `4d6kh3`, `2d6+3`. Add a note in quotes to title the roll: `/r 1d20+5 "upkeep"` |
 | `/request what player [dc] [secret]` | GMs | Asks a player to roll, with a hidden DC |
 | `/request what everyone:True [dc]` | GMs | Asks the whole party; one summary DM fills in as they roll |
 | `/target creature [offguard]` | GMs | Sets the creature attacks in this thread (or channel) are against; `clear` removes it |

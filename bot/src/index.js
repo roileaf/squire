@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { loadConfig, loadDotEnv, insideFoundryModule } from './config.js';
 import { createStore } from './store.js';
@@ -14,6 +15,14 @@ if (insideFoundryModule(process.cwd()) && process.env.ALLOW_INSIDE_FOUNDRY !== '
       '(Set ALLOW_INSIDE_FOUNDRY=1 to override, e.g. for local testing with no secrets.)',
   );
   process.exit(1);
+}
+
+// Discord allows 3 s to answer. A Windows scheduled task runs below normal priority, so on a busy PC the bot
+// got no CPU for seconds at a time and commands failed with "The application did not respond". It uses very little CPU.
+try {
+  os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL);
+} catch {
+  // Linux hosts only let root raise it; the default is fine there.
 }
 
 loadDotEnv();
@@ -65,6 +74,19 @@ client.on(Events.InteractionCreate, (i) => {
   if (i.isModalSubmit()) return handlers.onModal(i);
 });
 client.once(Events.ClientReady, (c) => console.log(`[squire] Logged in to Discord as ${c.user.tag}`));
+// Commands used while the connection is down arrive too late to answer, so the log says when that was.
+const connection = (text) => console.log(`[squire] ${new Date().toISOString()} Discord connection ${text}`);
+client.on(Events.ShardReconnecting, () => connection('lost, reconnecting'));
+client.on(Events.ShardResume, (_, replayed) => connection(`back (${replayed} missed events)`));
+client.on(Events.ShardError, (err) => connection(`error: ${err?.message ?? err}`));
+// Read after the answer, so a slow answer only makes the check more lenient.
+try {
+  const res = await fetch('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(5000) });
+  const discordTime = Date.parse(res.headers.get('date'));
+  if (discordTime) handlers.clockAhead(Date.now() - discordTime);
+} catch {
+  // Not reachable right now: the first commands set the baseline instead.
+}
 await client.login(config.discordToken);
 
 const shutdown = async () => {

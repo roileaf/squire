@@ -14,6 +14,16 @@ function rollDie(faces, rng) {
   return 1 + Math.floor(rng() * faces);
 }
 
+const QUOTE = `["'\u201C\u201D\u201E\u2018\u2019\u00AB\u00BB\u05F4\u05F3]`; // straight, curly, « » and Hebrew ״ ׳
+const NOTE = new RegExp(`^([^"'\u201C\u201D\u201E\u2018\u2019\u00AB\u00BB\u05F4\u05F3]*)${QUOTE}(.*?)${QUOTE}?\\s*$`, 's');
+
+/** Split typed dice from a quoted note: `1d20+5 "upkeep"` → { formula: '1d20+5', note: 'upkeep' }. */
+export function splitNote(typed) {
+  const m = NOTE.exec(String(typed ?? ''));
+  if (!m) return { formula: String(typed ?? '').trim(), note: '' };
+  return { formula: m[1].trim(), note: m[2].trim().slice(0, 100) };
+}
+
 /**
  * Roll a dice formula like "2d6+3", "4d6kh3", "1d20-1".
  * @returns {{formula: string, terms: object[], total: number}}

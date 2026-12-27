@@ -304,6 +304,37 @@ test('/r free roll stored with campaign, no GM DM; bad formula ephemeral', async
   assert.match(bad.calls.replies[0].content, /^Bad formula/);
 });
 
+/** A /r that Discord created `late` ms before the bot got it, on a PC whose clock is `ahead` ms fast. */
+const aged = (late, ahead = 0) => Object.assign(cmd('r', A, { formula: '1d20' }), { createdTimestamp: Date.now() - late - ahead });
+
+test('a command that reaches the bot too late to answer does nothing (Discord already said it failed)', async () => {
+  await h.onCommand(aged(200));
+  assert.ok(store.getRoll(1));
+  const late = aged(25_000);
+  await h.onCommand(late);
+  assert.equal(store.getRoll(2), undefined, 'no roll saved for Foundry');
+  assert.equal(late.calls.replies.length, 0);
+  await h.onCommand(aged(200));
+  assert.ok(store.getRoll(2), 'the next one works');
+});
+
+test('the first command after a start can be late too, once the clock is known', async () => {
+  h.clockAhead(60_000);
+  await h.onCommand(aged(25_000, 60_000));
+  assert.equal(store.getRoll(1), undefined);
+  await h.onCommand(aged(200, 60_000));
+  assert.ok(store.getRoll(1));
+});
+
+test('a PC clock that runs fast does not make every command look late', async () => {
+  for (const n of [1, 2, 3]) {
+    await h.onCommand(aged(200, 60_000));
+    assert.ok(store.getRoll(n));
+  }
+  await h.onCommand(aged(25_000, 60_000));
+  assert.equal(store.getRoll(4), undefined);
+});
+
 test('/link shows user ID, channel ID and PC in this campaign', async () => {
   const i = cmd('link', A, {}, { channelId: 'dchan' });
   await h.onCommand(i);

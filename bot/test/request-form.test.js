@@ -206,6 +206,42 @@ test('in a thread, its Discord members count as here', async () => {
   assert.deepEqual(byId(i.calls.replies[0], 'player').options.map((o) => o.value), ['*', B, '+all']);
 });
 
+test('a slow Discord member lookup does not hold up the form (Discord drops replies after 3 s)', async () => {
+  h = createHandlers({ store, gmIds: new Set([GM]), rng: mid, client, log: { warn() {}, error() {} }, memberLookupMs: 20 });
+  const i = cmd(GM);
+  i.channel = {
+    id: 'kchan',
+    isThread: () => true,
+    members: { fetch: ({ member }) => (member === A ? Promise.resolve({ id: A }) : new Promise(() => {})) },
+  };
+  await h.onCommand(i);
+  assert.deepEqual(byId(i.calls.replies[0], 'player').options.map((o) => o.value), ['*', A, '+all']);
+});
+
+test('only one player here: already picked, with their rolls listed', async () => {
+  await h.onCommand(roll(A, 'skill:athletics'));
+  const form = await openForm();
+  assert.equal(byId(form, 'player').options.find((o) => o.default)?.value, A);
+  assert.doesNotMatch(form.content, /Pick a player first/);
+  assert.ok(byId(form, 'rolls'), 'rolls can be picked right away');
+});
+
+test('only one linked player in the world: already picked', async () => {
+  const w = structuredClone(worlds.find((x) => x.actors.some((a) => a.actorId === 'valeros')));
+  for (const a of w.actors) if (a.ownerDiscordId !== A) a.ownerDiscordId = null;
+  await store.setSnapshot({ ...w, syncedAt: new Date().toISOString() });
+  const form = await openForm();
+  assert.equal(byId(form, 'player').options.find((o) => o.default)?.value, A);
+});
+
+test('several players here: nobody is picked for the GM', async () => {
+  await h.onCommand(roll(A, 'skill:athletics'));
+  await h.onCommand(roll(B, 'perception'));
+  const form = await openForm();
+  assert.deepEqual(byId(form, 'player').options.map((o) => o.value), ['*', A, B, '+all']);
+  assert.ok(!byId(form, 'player').options.some((o) => o.default));
+});
+
 test('nobody known here: every player is listed', async () => {
   const form = await openForm();
   assert.deepEqual(byId(form, 'player').options.map((o) => o.value), ['*', A, B, '333333333333333333']);

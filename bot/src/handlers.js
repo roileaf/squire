@@ -1,4 +1,4 @@
-import { DiceError, rollFormula } from './dice.js';
+import { DiceError, rollFormula, splitNote } from './dice.js';
 import { resolveActor, findRollable, listRollables, previewChoices, rollablesOf, snapshotAgeDays } from './actors.js';
 import { rollRollable, damagePartial, judge, penalty, saveMultiplier } from './rules.js';
 import { skillAction, actionEffect, defenseKey } from './skill-actions.js';
@@ -6,7 +6,7 @@ import { autoMode } from './advantage.js';
 import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
 import { createMapHandlers } from './map-handlers.js';
-import { newDraft, formPayload, pickRolls, dcModal, readDcs, isFiltered, coveredByTarget, openKeys, measureOf } from './request-form.js';
+import { newDraft, formPayload, pickRolls, dcModal, readDcs, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
 import { searchEntries, resultsPayload, searchModal, entryEmbed, SEARCH_MENU, SHARE_BUTTON } from './search.js';
 import { diceModal, targetModal, heroModal, modalValue, newRollDraft, rollFormPayload, rollMoreModal, readModifier, rollValues, targetable, newKingdomDraft, kingdomHubPayload, kingdomCheckPayload, kingdomMoreModal, kingdomValues } from './command-forms.js';
 
@@ -32,7 +32,7 @@ const row = (...buttons) => ({ type: 1, components: buttons });
 const NO_SEARCH = "Nothing to search yet for this campaign. The GM uploads the compendiums from Foundry: **Game Settings → Squire → Searchable compendiums**.";
 const SEARCH_GONE = "That entry isn't searchable anymore. Run /search again.";
 
-export function createHandlers({ store, search = null, maps = null, gmIds, allowedChannels = null, rng = Math.random, client, log = console }) {
+export function createHandlers({ store, search = null, maps = null, gmIds, allowedChannels = null, rng = Math.random, client, log = console, memberLookupMs = 1500 }) {
   const isGm = (id) => gmIds.has(id);
   const snapshotOf = (worldId) => (worldId ? store.getSnapshot(worldId) : null);
   /** A scene creature presented like an actor, so the GM can roll for it ("npc:<tokenId>"). */
@@ -514,7 +514,12 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const rolledHere = new Set(store.rollsFor(worldId).filter((r) => r.channelId === i.channelId && r.actorId).map((r) => r.actorId));
     for (const a of linked) if (rolledHere.has(a.actorId)) here.add(a.ownerDiscordId);
     const ch = i.channel;
-    await Promise.all(
+    // Discord drops a reply that comes after 3 s, so slow lookups are cut off: whoever answered in time counts.
+    let timer;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(resolve, memberLookupMs);
+    });
+    const lookups = Promise.all(
       linked.map(async (a) => {
         try {
           if (ch?.isThread?.()) {
@@ -528,6 +533,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         }
       }),
     );
+    await Promise.race([lookups, deadline]);
+    clearTimeout(timer);
     const ids = linked.map((a) => a.ownerDiscordId).filter((id) => here.has(id));
     return ids.length < linked.length ? ids : null; // everyone is here: no need to filter
   }
@@ -535,6 +542,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   async function openRequestForm(i, worldId) {
     const here = await playersHere(i, worldId);
     const draft = newDraft({ id: nextDraftId++, worldId, gmId: i.user.id, here });
+    // Only one player listed: nothing to choose, so they're picked already (the GM can still change it).
+    const shown = playersShown(draft, formData(draft).players);
+    if (shown.length === 1) draft.playerId = shown[0].discordId;
     drafts.set(draft.id, draft);
     if (drafts.size > 50) drafts.delete(drafts.keys().next().value);
     await i.reply({ ...renderForm(draft), flags: EPHEMERAL });
@@ -1203,8 +1213,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     async r(i) {
       if (!i.options.getString('formula')) return i.showModal(diceModal());
       const worldId = worldFor(i, { optional: true });
-      const r = attempt(() => rollFormula(i.options.getString('formula'), rng));
-      const partial = { kind: 'free', rule: 'total', label: r.formula, formula: r.formula, terms: r.terms, total: r.total, needs: null };
+      const { formula, note } = splitNote(i.options.getString('formula'));
+      const r = attempt(() => rollFormula(formula, rng));
+      const partial = { kind: 'free', rule: 'total', label: note || r.formula, formula: r.formula, terms: r.terms, total: r.total, needs: null };
       await postRoll(i, partial, { worldId, actorId: null, secret: !!i.options.getBoolean('secret'), dmGms: false });
     },
 
@@ -1642,7 +1653,27 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     },
   };
 
+  const REPLY_LIMIT_MS = 3000;
+  const recentDelays = [];
+  /**
+   * Discord told the user it failed already: more than 3 s passed before this reached the bot (its connection
+   * had stalled). Measured against the quickest of the last deliveries, so a PC clock that's off doesn't count.
+   */
+  function tooLate(i) {
+    if (!i.createdTimestamp) return 0;
+    recentDelays.push(Date.now() - i.createdTimestamp);
+    if (recentDelays.length > 20) recentDelays.shift();
+    const late = recentDelays.at(-1) - Math.min(...recentDelays);
+    return late > REPLY_LIMIT_MS ? late : 0;
+  }
+
   async function guard(i, fn) {
+    // Doing it anyway would roll or change something nobody sees, and again when they retry.
+    const late = tooLate(i);
+    if (late) {
+      log.warn?.(`[squire] ${new Date().toISOString()} ignored ${i.commandName ? `/${i.commandName}` : 'a button or form'}: it arrived ${Math.round(late / 1000)} s late`);
+      return;
+    }
     try {
       await fn();
     } catch (err) {
@@ -1809,6 +1840,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         await refreshGmDms(await store.updateRoll(a.rollId, patch));
       }
     },
+
+    /** How far (ms) this PC's clock runs ahead of Discord's, so tooLate() works from the first command. */
+    clockAhead: (ms) => recentDelays.push(ms),
 
     onCommand: (i) =>
       guard(i, async () => {
