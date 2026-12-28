@@ -8,9 +8,19 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
-const paragraph = (lines) => {
+/**
+ * The dir attribute for a text that is mostly Hebrew or Arabic. Counted in words over the whole text: going by the
+ * first letter would flip each line that happens to start with an English name.
+ */
+function dirAttribute(text) {
+  const count = (words) => (String(text ?? '').match(words) ?? []).length;
+  const rtl = count(/[\u0590-\u08ff]+/g);
+  return rtl && rtl >= count(/[a-z]+/gi) ? ' dir="rtl"' : '';
+}
+
+const paragraph = (lines, dir) => {
   const body = lines.join('\n').trim();
-  return body ? `<p>${escapeHtml(body).replace(/\r?\n/g, '<br>')}</p>` : '';
+  return body ? `<p${dir}>${escapeHtml(body).replace(/\r?\n/g, '<br>')}</p>` : '';
 };
 
 const randomId = () => Math.random().toString(36).slice(2, 18);
@@ -19,12 +29,12 @@ const randomId = () => Math.random().toString(36).slice(2, 18);
  * Summary text → HTML: "## Heading" lines become headings; a "## 🔒 Heading" and what follows it,
  * up to the next heading, is a secret block (players with access to the journal can't see it).
  */
-function sectionsHtml(text, makeId) {
+function sectionsHtml(text, makeId, dir) {
   let out = '';
   let lines = [];
   let open = false;
   const flush = () => {
-    out += paragraph(lines);
+    out += paragraph(lines, dir);
     lines = [];
   };
   for (const line of String(text ?? '').split(/\r?\n/)) {
@@ -38,7 +48,7 @@ function sectionsHtml(text, makeId) {
     const locked = /^🔒[ \t]*/u.exec(heading[1]);
     open = !!locked;
     if (open) out += `<section class="secret" id="secret-${makeId()}">`;
-    out += `<h4>${escapeHtml(locked ? heading[1].slice(locked[0].length) : heading[1])}</h4>`;
+    out += `<h4${dir}>${escapeHtml(locked ? heading[1].slice(locked[0].length) : heading[1])}</h4>`;
   }
   flush();
   if (open) out += '</section>';
@@ -47,8 +57,9 @@ function sectionsHtml(text, makeId) {
 
 /** Appends a dated entry to a journal page's HTML. sections: read "## " headings (see sectionsHtml). */
 export function appendEntry(html, { date, text, sections = false, makeId = randomId }) {
-  const body = sections ? sectionsHtml(text, makeId) : `<p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>`;
-  return `${html ?? ''}<h3>${escapeHtml(date)}</h3>${body}`;
+  const dir = dirAttribute(text);
+  const body = sections ? sectionsHtml(text, makeId, dir) : `<p${dir}>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>`;
+  return `${html ?? ''}<h3${dir}>${escapeHtml(date)}</h3>${body}`;
 }
 
 /** Name spelling rows as typed → rows to save: trimmed, complete, one per name (any case; the last one wins). */

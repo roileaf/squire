@@ -768,3 +768,11 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   margin-bottom: 0.4rem;
 }
 .squire-assistant .squire-pack { display: flex; align-items: center; gap: 0.4rem; }
+
+/* Journal pages: a line that starts in Hebrew or Arabic reads right to left, so English words in it stay in
+   place. English lines look the same as before, and text with a direction of its own (dir) is left alone. */
+.journal-page-content :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th):not([dir], .journal-page-content [dir] *) {
+  unicode-bidi: plaintext;
+}
+/* the bullets stay on the left, so list text does too */
+.journal-page-content li:not([dir], .journal-page-content [dir] *) { text-align: left; }

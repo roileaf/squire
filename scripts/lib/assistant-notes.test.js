@@ -36,6 +36,22 @@ test('appendEntry with sections: no headings saves the text as before', () => {
   assert.equal(appendEntry('', { date: 'd', text: 'a\nb', sections: true }), '<h3>d</h3><p>a<br>b</p>');
 });
 
+test('appendEntry saves right-to-left text as such, also when a line starts with an English word', () => {
+  assert.equal(
+    appendEntry('', { date: 'd', text: '- Grapple על הדרקון\n- הוא תקף (Frightened 2).' }),
+    '<h3 dir="rtl">d</h3><p dir="rtl">- Grapple על הדרקון<br>- הוא תקף (Frightened 2).</p>',
+  );
+  assert.equal(
+    appendEntry('', { date: 'd', text: 'טיוטה\n## מה קרה\n- קרב\n## 🔒 Loose ends\n- קצה\n- Dragon', sections: true, makeId: () => 'x' }),
+    '<h3 dir="rtl">d</h3><p dir="rtl">טיוטה</p><h4 dir="rtl">מה קרה</h4><p dir="rtl">- קרב</p>'
+      + '<section class="secret" id="secret-x"><h4 dir="rtl">Loose ends</h4><p dir="rtl">- קצה<br>- Dragon</p></section>',
+  );
+});
+
+test('appendEntry leaves mostly English text left-to-right, with a Hebrew name in it too', () => {
+  assert.equal(appendEntry('', { date: 'd', text: 'דנה opened the old gate' }), '<h3>d</h3><p>דנה opened the old gate</p>');
+});
+
 test('spellingRows trims rows and drops incomplete ones; the last spelling of a name wins', () => {
   assert.deepEqual(
     spellingRows([{ name: ' DANA ', spelled: ' דנה ' }, { name: 'x', spelled: '' }, { name: '', spelled: 'y' }, null, { name: 'A, B=C', spelled: 'אב' }, { name: 'dana', spelled: 'דינה' }]),
