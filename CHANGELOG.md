@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.12
+
+Update the Foundry module. The bot is unchanged.
+
+- **Hebrew and Arabic journals read right to left.** Lines that mix Hebrew with English words, such as "Grapple" or "Frightened 2", had their pieces in the wrong order. In every journal, a line that starts in Hebrew or Arabic now reads right to left; the saved text isn't changed, and English lines look the same as before. New session summaries that are mostly Hebrew or Arabic are saved as right to left, so lines that start with an English word come out right too.
+
 ## 1.1.11
 
 Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
