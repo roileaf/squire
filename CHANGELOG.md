@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.13
+
+Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
+
+- **Each campaign can have its own GMs** ([#1](https://github.com/roileaf/squire/issues/1)). List them under **Discord GMs for this campaign** in Set up Discord. Only they get that campaign's secret rolls and other GM messages, and only they can use its GM commands, buttons and map. So someone can GM one campaign and play in another without seeing its secrets, as long as that campaign lists its own GMs. Include yourself: the list replaces the bot's own for that world. A world that lists nobody keeps using `GM_DISCORD_IDS`, so existing setups work as before.
+- All campaigns still share one `FOUNDRY_TOKEN`, and anyone who has it can read or change any campaign's data on the bot. Give it only to GMs you trust.
+
 ## 1.1.12
 
 Update the Foundry module. The bot is unchanged.
