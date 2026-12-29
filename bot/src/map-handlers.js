@@ -83,7 +83,7 @@ export function gotoModal() {
   };
 }
 
-export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, resolveActor, gmIds, UserError, ephemeral, client = null, log = console }) {
+export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, resolveActor, UserError, ephemeral, client = null, log = console }) {
   function mapOf(worldId) {
     const map = maps?.get(worldId);
     if (!map) throw new UserError(NO_MAP);
@@ -92,7 +92,7 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
 
   /** The user's linked character (actorId) in this campaign, if any. */
   function linkedActorId(i, worldId) {
-    return resolveActor(snapshotOf(worldId), i.user.id, { gmIds }).actor?.actorId ?? null;
+    return resolveActor(snapshotOf(worldId), i.user.id).actor?.actorId ?? null;
   }
 
   /** Tokens the user may move: owned in Foundry, or their linked character's. */
@@ -111,7 +111,7 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
   /** Which token a button press moves: a GM's pick (or their own); a player's pick among the tokens they own. */
   function moverOf(i, worldId, map, view) {
     const picked = view.picks[i.user.id];
-    if (isGm(i.user.id)) {
+    if (isGm(i.user.id, worldId)) {
       const t = map.tokens.find((tok) => tok.tokenId === picked) ?? ownToken(i, worldId, map);
       if (!t) throw new UserError('Pick the token to move in the menu under your map first.');
       return t;
@@ -130,7 +130,7 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
    * (fog of war, unseen tokens left out) when the scene has token vision; the explored areas are the party's.
    */
   async function render(i, worldId, map, view, { focus = null, status = '' } = {}) {
-    const gm = isGm(i.user.id);
+    const gm = isGm(i.user.id, worldId);
     const owned = gm ? [] : ownedTokens(i, worldId, map);
     const vis = gm ? null : partyVision(map, { only: new Set(owned.map((t) => t.tokenId)) });
     const sight = vis && !vis.all ? vis : null;
@@ -184,12 +184,12 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
 
   /** Redraw the user's own map. */
   async function updateWith(i, worldId, map, view, { focus, status, gmStatus }) {
-    await i.update(await render(i, worldId, map, view, { focus, status: isGm(i.user.id) && gmStatus ? gmStatus : status }));
+    await i.update(await render(i, worldId, map, view, { focus, status: isGm(i.user.id, worldId) && gmStatus ? gmStatus : status }));
   }
 
   /** Tokens a player can't see: they don't steer paths, and moving into one stops the move. GMs know everything. */
   function unseenBy(i, worldId, map) {
-    if (isGm(i.user.id)) return null;
+    if (isGm(i.user.id, worldId)) return null;
     const vis = partyVision(map, { only: eyesOf(i, worldId, map) });
     if (vis.all) return null;
     return new Set((map.tokens ?? []).filter((t) => !vis.tokenSeen(t.tokenId)).map((t) => t.tokenId));
@@ -234,7 +234,7 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
         return i.update(await render(i, worldId, map, view, { focus }));
       }
       if (action === 'undo') {
-        const gm = isGm(i.user.id);
+        const gm = isGm(i.user.id, worldId);
         const move = await maps.popMove(worldId, (m) => gm || m.userId === i.user.id);
         if (!move) throw new UserError('Nothing of yours to undo.');
         const token = map.tokens.find((t) => t.tokenId === move.tokenId);
@@ -283,8 +283,8 @@ export function createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, res
     async panelSelect(i) {
       const id = String(i.customId);
       const gmMenu = id.startsWith('dr:mapgm:');
-      if (gmMenu && !isGm(i.user.id)) throw new UserError('Only GMs use this menu.');
       const worldId = worldFor(i);
+      if (gmMenu && !isGm(i.user.id, worldId)) throw new UserError('Only GMs use this menu.');
       const view = maps.view(i.message?.id ?? 'none');
       const value = i.values?.[0];
 

@@ -1,5 +1,11 @@
 const DISCORD_ID = /^\d{17,20}$/;
 
+/** A typed list of Discord IDs → { ids (each once), bad (the first entry that isn't an ID, or null) }. */
+export function discordIds(text) {
+  const parts = String(text ?? '').split(/[\s,]+/).filter(Boolean);
+  return { ids: [...new Set(parts.filter((p) => DISCORD_ID.test(p)))], bad: parts.find((p) => !DISCORD_ID.test(p)) ?? null };
+}
+
 /**
  * Validate Discord ↔ PC mappings. Rows: { discordId, foundryUserId, actorId } where actorId is the resolved PC.
  * Blank discordId rows mean "not linked" and are ignored.

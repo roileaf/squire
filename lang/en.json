@@ -40,6 +40,8 @@
       "BotTokenHint": "Same value as FOUNDRY_TOKEN in the bot's .env. Stored only in this browser.",
       "Channels": "Discord channels for this campaign",
       "ChannelsHint": "Channel IDs where players roll for this world, comma-separated. Threads inside them count. Run /link in a channel to see its ID.",
+    "Gms": "Discord GMs for this campaign",
+    "GmsHint": "Discord user IDs of everyone who GMs this world, yourself included, comma-separated. Only they get its GM messages and can use its GM commands and buttons. Leave empty to use the GMs set in the bot's GM_DISCORD_IDS.",
       "Players": "Players",
       "PlayersHint": "Paste each player's Discord user ID (they can run /link in Discord to see it).",
       "User": "Foundry user",

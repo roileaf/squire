@@ -34,8 +34,25 @@ const NO_SEARCH = "Nothing to search yet for this campaign. The GM uploads the c
 const SEARCH_GONE = "That entry isn't searchable anymore. Run /search again.";
 
 export function createHandlers({ store, search = null, maps = null, gmIds, allowedChannels = null, rng = Math.random, client, log = console, memberLookupMs = 1500 }) {
-  const isGm = (id) => gmIds.has(id);
   const snapshotOf = (worldId) => (worldId ? store.getSnapshot(worldId) : null);
+  /** Who runs a campaign: the GMs named in its Foundry setup, or the bot's own list when it names none. */
+  function gmsOf(worldId) {
+    const own = snapshotOf(worldId)?.gmDiscordIds;
+    const ids = (Array.isArray(own) ? own : []).filter((id) => /^\d{17,20}$/.test(id));
+    return ids.length ? new Set(ids) : gmIds;
+  }
+  /** Always asked about one campaign (null: a channel without one). Forgetting which must not pass as "any". */
+  function isGm(userId, worldId) {
+    if (worldId === undefined) throw new Error('isGm needs a campaign');
+    return gmsOf(worldId).has(userId);
+  }
+  /** A stored roll, for a button only its campaign's GMs may use. */
+  function rollForGm(i, id) {
+    const roll = store.getRoll(id);
+    if (!roll) throw new UserError('That roll no longer exists.');
+    if (!isGm(i.user.id, roll.worldId ?? null)) fail('not-gm');
+    return roll;
+  }
   /** A scene creature presented like an actor, so the GM can roll for it ("npc:<tokenId>"). */
   const creatureActor = (worldId, tokenId) => {
     const t = snapshotOf(worldId)?.targets?.find((x) => x.tokenId === tokenId);
@@ -76,7 +93,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
   function actorFor(i, worldId, { allowPc = true, pc = null } = {}) {
     const pcActorId = allowPc ? i.options.getString('pc') || pc : null;
-    const res = resolveActor(snapshotOf(worldId), i.user.id, { gmIds, pcActorId: pcActorId || undefined });
+    const res = resolveActor(snapshotOf(worldId), i.user.id, { gmIds: gmsOf(worldId), pcActorId: pcActorId || undefined });
     if (res.error) fail(res.error, i);
     return res.actor;
   }
@@ -107,7 +124,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   async function sendGmDms(roll) {
     const payload = dmPayload(roll);
     const results = await Promise.allSettled(
-      [...gmIds].map(async (userId) => {
+      [...gmsOf(roll.worldId)].map(async (userId) => {
         const user = await client.users.fetch(userId);
         const msg = await user.send(payload);
         return { userId, channelId: msg.channelId, messageId: msg.id };
@@ -287,9 +304,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
   /** The GM picked the creature a skill action was against: its DC judges the roll. */
   async function pickTarget(i, id) {
-    if (!isGm(i.user.id)) fail('not-gm');
-    const roll = store.getRoll(id);
-    if (!roll) throw new UserError('That roll no longer exists.');
+    const roll = rollForGm(i, id);
     if (roll.outcome) throw new UserError('That roll was already judged.');
     const target = sceneTarget(roll.worldId, i.values?.[0]);
     if (!target) throw new UserError("That creature isn't on the synced scene any more.");
@@ -365,7 +380,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   async function sendGroupSummary(request) {
     const payload = groupSummaryPayload(request);
     const gmDms = [];
-    for (const userId of gmIds) {
+    for (const userId of gmsOf(request.worldId)) {
       try {
         const msg = await (await client.users.fetch(userId)).send(payload);
         gmDms.push({ userId, channelId: msg.channelId, messageId: msg.id });
@@ -458,7 +473,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       return;
     }
     if (!spec.playerId) throw new UserError('Pick a player, or use everyone:True for the whole party.');
-    const res = resolveActor(snapshotOf(worldId), spec.playerId, { gmIds });
+    const res = resolveActor(snapshotOf(worldId), spec.playerId);
     if (res.error === 'not-linked') throw new UserError(`<@${spec.playerId}> isn't linked to a character in this campaign.`);
     if (res.error) fail(res.error, i);
     const rollables = keys.map((k) => findRollable(res.actor, k));
@@ -479,9 +494,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   let nextDraftId = 1;
 
   function draftFor(i, id) {
-    if (!isGm(i.user.id)) fail('not-gm');
     const draft = drafts.get(id);
     if (!draft) throw new UserError('This form expired. Run /request again.');
+    if (!isGm(i.user.id, draft.worldId)) fail('not-gm');
     return draft;
   }
 
@@ -633,7 +648,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   /** A member presses the group request button: roll for their PC, update the summary. */
   async function rollGroupMember(i, request, index) {
     const member = request.members.find((m) => m.discordId === i.user.id);
-    if (!member) throw new UserError(isGm(i.user.id) ? 'Each player rolls their own in a group check.' : "You're not part of this group check.");
+    if (!member) throw new UserError(isGm(i.user.id, request.worldId) ? 'Each player rolls their own in a group check.' : "You're not part of this group check.");
     const actor = actorById(request.worldId, member.actorId);
     if (!actor) fail('unknown-pc');
     const rolls = rollsOf(member, 'rollId');
@@ -698,7 +713,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const roll = store.getRoll(id);
     if (!roll?.save) throw new UserError('That spell roll no longer exists.');
     const caster = actorById(roll.worldId, roll.actorId);
-    if (roll.discordId !== i.user.id && caster?.ownerDiscordId !== i.user.id && !isGm(i.user.id)) {
+    if (roll.discordId !== i.user.id && caster?.ownerDiscordId !== i.user.id && !isGm(i.user.id, roll.worldId)) {
       throw new UserError('Only the caster (or a GM) can pick the creatures.');
     }
     if (roll.saves) throw new UserError('Saves were already rolled for this spell.');
@@ -779,8 +794,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     }
   }
 
-  const mapUi = createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, resolveActor, gmIds, UserError, ephemeral: EPHEMERAL, client, log });
-  const kingdom = createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snapshotOf, resolveActor, postRoll, refreshGmDms, postMessage, fail, UserError, ephemeral: EPHEMERAL, client, log });
+  const mapUi = createMapHandlers({ store, maps, isGm, worldFor, snapshotOf, resolveActor, UserError, ephemeral: EPHEMERAL, client, log });
+  const kingdom = createKingdomHandlers({ store, rng, isGm, worldFor, snapshotOf, resolveActor, postRoll, refreshGmDms, postMessage, fail, UserError, ephemeral: EPHEMERAL, client, log });
 
 
   // --- Command forms (/roll, /kingdom; pop-ups for /r, /target, /hero) ---
@@ -844,7 +859,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const [kind, ref] = String(draft.actor ?? 'me').split(/:(.*)/);
     if (kind === 'pc') return actorById(draft.worldId, ref);
     if (kind === 'npc') return creatureActor(draft.worldId, ref);
-    return resolveActor(snapshotOf(draft.worldId), draft.userId, { gmIds }).actor ?? null;
+    return resolveActor(snapshotOf(draft.worldId), draft.userId).actor ?? null;
   }
 
   /** Keys of this user's last rolls with this character (newest first, no repeats). */
@@ -862,7 +877,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const snap = snapshotOf(draft.worldId);
     const actors = [];
     if (draft.gm) {
-      const own = resolveActor(snap, draft.userId, { gmIds }).actor;
+      const own = resolveActor(snap, draft.userId).actor;
       if (own) actors.push({ value: 'me', label: `${own.name} (yours)` });
       for (const a of snap?.actors ?? []) if (a.actorId !== own?.actorId) actors.push({ value: `pc:${a.actorId}`, label: a.name });
       for (const t of snap?.targets ?? []) actors.push({ value: `npc:${t.tokenId}`, label: `${t.name} (creature)` });
@@ -885,7 +900,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
   async function openRollForm(i) {
     const worldId = worldFor(i);
-    const gm = isGm(i.user.id);
+    const gm = isGm(i.user.id, worldId);
     if (!gm) actorFor(i, worldId, { allowPc: false }); // not linked: say so now
     const draft = addForm(newRollDraft({ id: nextFormId++, userId: i.user.id, worldId, gm, actor: gm ? null : 'me' }));
     await i.reply({ ...rollFormPayload(draft, rollFormData(draft)), flags: EPHEMERAL });
@@ -893,7 +908,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
   async function openKingdomForm(i) {
     const worldId = worldFor(i);
-    const draft = addForm(newKingdomDraft({ id: nextFormId++, userId: i.user.id, worldId, gm: isGm(i.user.id) }));
+    const draft = addForm(newKingdomDraft({ id: nextFormId++, userId: i.user.id, worldId, gm: isGm(i.user.id, worldId) }));
     await i.reply({ ...renderCommandForm(draft), flags: EPHEMERAL });
   }
 
@@ -1070,7 +1085,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const { pc, key } = splitWhat(i.options.getString('what'));
       const npcId = i.options.getString('npc');
       const gmDc = i.options.getInteger('dc');
-      if ((npcId || (gmDc !== null && gmDc !== undefined)) && !isGm(i.user.id)) fail('not-gm');
+      if ((npcId || (gmDc !== null && gmDc !== undefined)) && !isGm(i.user.id, worldId)) fail('not-gm');
       let actor;
       if (npcId) {
         actor = creatureActor(worldId, npcId);
@@ -1157,8 +1172,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     },
 
     async target(i) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const worldId = worldFor(i);
+      if (!isGm(i.user.id, worldId)) fail('not-gm');
       const value = i.options.getString('target');
       if (!value) {
         const current = store.getChannelTarget?.(i.channelId);
@@ -1179,8 +1194,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM gives (or takes away) Hero Points; Foundry applies it when the world is open. */
     async hero(i) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const worldId = worldFor(i);
+      if (!isGm(i.user.id, worldId)) fail('not-gm');
       const player = i.options.getUser('player');
       if (!player) {
         const players = (snapshotOf(worldId)?.actors ?? []).filter((a) => a.ownerDiscordId && a.heroPoints).map((a) => ({ discordId: a.ownerDiscordId, name: a.name }));
@@ -1188,7 +1203,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         await i.showModal(heroModal(players));
         return;
       }
-      const res = resolveActor(snapshotOf(worldId), player?.id, { gmIds });
+      const res = resolveActor(snapshotOf(worldId), player?.id);
       if (res.error === 'not-linked') throw new UserError(`<@${player?.id}> isn't linked to a character in this campaign.`);
       if (res.error) fail(res.error, i);
       const actor = res.actor;
@@ -1222,8 +1237,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** /request has no options: it opens the request form. */
     async request(i) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      await openRequestForm(i, worldFor(i));
+      const worldId = worldFor(i);
+      if (!isGm(i.user.id, worldId)) fail('not-gm');
+      await openRequestForm(i, worldId);
     },
 
     /** /search opens a pop-up; its text is looked up by onSearchModal. */
@@ -1235,7 +1251,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     async link(i) {
       const worldId = worldFor(i, { optional: true });
       const snap = snapshotOf(worldId);
-      const res = resolveActor(snap, i.user.id, { gmIds });
+      const res = resolveActor(snap, i.user.id);
       const campaign = snap ? ` (campaign: **${snap.worldTitle}**)` : " (this channel isn't linked to a campaign)";
       const pc = res.actor ? `You're linked to **${res.actor.name}**.` : "You're not linked to a character here yet — give your ID to your GM.";
       await i.reply({ content: `Your Discord ID is \`${i.user.id}\`. This channel's ID is \`${linkChannel(i)}\`${campaign}. ${pc}`, flags: EPHEMERAL });
@@ -1261,7 +1277,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const source = store.getRoll(id);
     if (!source) throw new UserError('That roll no longer exists.');
     const owner = actorById(source.worldId, source.actorId)?.ownerDiscordId;
-    if (source.discordId !== i.user.id && owner !== i.user.id && !isGm(i.user.id)) {
+    if (source.discordId !== i.user.id && owner !== i.user.id && !isGm(i.user.id, source.worldId)) {
       throw new UserError('Only the person who rolled this (or a GM) can roll its damage.');
     }
     const rollable = findRollable(actorById(source.worldId, source.actorId), source.key);
@@ -1405,7 +1421,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const old = store.getRoll(id);
       if (!old) throw new UserError('That roll no longer exists.');
       const actor = actorById(old.worldId, old.actorId);
-      if (old.discordId !== i.user.id && actor?.ownerDiscordId !== i.user.id && !isGm(i.user.id)) {
+      if (old.discordId !== i.user.id && actor?.ownerDiscordId !== i.user.id && !isGm(i.user.id, old.worldId)) {
         throw new UserError('Only the person who rolled this (or a GM) can reroll it.');
       }
       if (old.rerollOf) throw new UserError("A reroll can't be rerolled.");
@@ -1449,8 +1465,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM applies a damage roll to its target in Foundry (queued; the module carries it out). */
     async apply(i, id, how) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
+      const roll = rollForGm(i, id);
       if (!roll?.targetTokenId && !roll?.targetActorId) throw new UserError('That damage has no target to apply it to.');
       if (roll.applyState && roll.applyState !== 'failed') throw new UserError('Already sent to Foundry.');
       const multiplier = how === 'half' ? 0.5 : how === 'double' ? 2 : 1;
@@ -1476,8 +1491,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM applies a skill action's conditions (Prone, Frightened 2, …) in Foundry. */
     async cond(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
+      const roll = rollForGm(i, id);
       const effect = roll && actionEffect(roll);
       const conditions = effect?.target ?? effect?.self;
       if (!conditions?.length) throw new UserError('That roll has no condition to apply.');
@@ -1501,8 +1515,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM applies each creature's conditions from a spell's saves (Frightened 2, Fleeing, …). */
     async condall(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
+      const roll = rollForGm(i, id);
       if (!roll?.saves) throw new UserError('No saves were rolled for that spell yet.');
       const saves = roll.saves.map((s) => ({ ...s }));
       const todo = saves.map((s, idx) => [s, idx]).filter(([s]) => s.conditions?.length && (!s.conditionState || s.conditionState === 'failed'));
@@ -1527,8 +1540,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM applies a basic-save spell's damage to every creature that failed or succeeded (its share each). */
     async applyall(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
+      const roll = rollForGm(i, id);
       if (!roll?.saves) throw new UserError('No saves were rolled for that spell yet.');
       const saves = roll.saves.map((s) => ({ ...s }));
       const todo = saves.map((s, idx) => [s, idx]).filter(([s]) => s.damage > 0 && (!s.applyState || s.applyState === 'failed'));
@@ -1554,9 +1566,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     /** GM asks the player (in the roll's channel) to roll damage for a hit (manual: secret rolls, or a retry). */
     async askdmg(i, id, kind) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const source = store.getRoll(id);
-      if (!source) throw new UserError('That roll no longer exists.');
+      const source = rollForGm(i, id);
       if (!source.hasDamage) fail('no-damage');
       const critical = kind === 'critical';
       const owner = actorById(source.worldId, source.actorId)?.ownerDiscordId ?? source.discordId;
@@ -1571,7 +1581,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const request = store.getRequest(id);
       if (!request) throw new UserError('That request no longer exists.');
       if (request.group) return rollGroupMember(i, request, index);
-      if (request.targetDiscordId !== i.user.id && !isGm(i.user.id)) throw new UserError('This roll is for someone else.');
+      if (request.targetDiscordId !== i.user.id && !isGm(i.user.id, request.worldId)) throw new UserError('This roll is for someone else.');
       const actor = actorById(request.worldId, request.actorId);
       if (!actor) fail('unknown-pc');
       const rolls = rollsOf(request, 'rolledRollId');
@@ -1607,9 +1617,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     },
 
     async setdc(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
-      if (!roll) throw new UserError('That roll no longer exists.');
+      const roll = rollForGm(i, id);
       await i.showModal({
         title: `Set ${targetLabel(roll)}`,
         custom_id: `dr:dc:${id}`,
@@ -1618,17 +1626,13 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     },
 
     async diff(i, id, level) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
-      if (!roll) throw new UserError('That roll no longer exists.');
+      const roll = rollForGm(i, id);
       if (!['easy', 'medium', 'hard'].includes(level)) throw new UserError('Unknown difficulty.');
       await applyJudgement(i, roll, level, { difficulty: level });
     },
 
     async reveal(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
-      const roll = store.getRoll(id);
-      if (!roll) throw new UserError('That roll no longer exists.');
+      const roll = rollForGm(i, id);
       if (roll.secret) throw new UserError("Secret rolls can't be revealed in the thread.");
       if (roll.kind === 'spell-save' && !roll.saves?.some((s) => s.outcome)) throw new UserError('No saves have been rolled yet.');
       if (!roll.outcome && roll.kind !== 'spell-save') throw new UserError(roll.needs === 'difficulty' ? 'Set a difficulty first.' : 'Set a DC first.');
@@ -1693,10 +1697,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   function autocompleteActor(i, worldId) {
     const snap = snapshotOf(worldId);
     const npc = i.options.getString('npc');
-    if (npc && isGm(i.user.id)) return creatureActor(worldId, npc);
+    if (npc && isGm(i.user.id, worldId)) return creatureActor(worldId, npc);
     const pc = i.options.getString('pc') || splitWhat(i.options.getString('what')).pc;
-    if (pc && isGm(i.user.id)) return actorById(worldId, pc);
-    return resolveActor(snap, i.user.id, { gmIds }).actor;
+    if (pc && isGm(i.user.id, worldId)) return actorById(worldId, pc);
+    return resolveActor(snap, i.user.id).actor;
   }
 
   /** GM with no PC of their own and no pc option: every PC's rolls, as "Name · Group: Label". */
@@ -1909,9 +1913,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         if (prefix === 'dr' && action === 'fm') return onCommandFormModal(i, Number(id));
         if (prefix === 'dr' && ['fdice', 'ftarget', 'fhero'].includes(action)) return onCommandPopup(i, action);
         if (prefix !== 'dr' || action !== 'dc') return;
-        if (!isGm(i.user.id)) fail('not-gm');
-        const roll = store.getRoll(Number(id));
-        if (!roll) throw new UserError('That roll no longer exists.');
+        const roll = rollForGm(i, Number(id));
         const raw = String(i.fields.getTextInputValue('dc') ?? '').trim();
         if (!/^\d{1,2}$/.test(raw)) throw new UserError('DC must be a number from 0 to 99.');
         await applyJudgement(i, roll, Number(raw), { dc: Number(raw) });
@@ -1926,9 +1928,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         if (i.commandName === 'kingdom') {
           choices = kingdom.autocomplete(i, focused) ?? [];
         } else if (focused.name === 'pc') {
-          if (isGm(i.user.id)) choices = (snapshotOf(worldId)?.actors ?? []).map((a) => ({ name: a.name, value: a.actorId }));
+          if (isGm(i.user.id, worldId)) choices = (snapshotOf(worldId)?.actors ?? []).map((a) => ({ name: a.name, value: a.actorId }));
         } else if (focused.name === 'npc') {
-          if (isGm(i.user.id)) choices = (snapshotOf(worldId)?.targets ?? []).map((t) => ({ name: t.name.slice(0, 100), value: t.tokenId }));
+          if (isGm(i.user.id, worldId)) choices = (snapshotOf(worldId)?.targets ?? []).map((t) => ({ name: t.name.slice(0, 100), value: t.tokenId }));
         } else if (focused.name === 'target' && i.commandName === 'roll' && i.options.getString('npc')) {
           // A creature rolling: its targets are the PCs.
           choices = (snapshotOf(worldId)?.actors ?? []).map((a) => ({ name: a.name.slice(0, 100), value: `pc:${a.actorId}` }));
@@ -1939,7 +1941,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
           const pcs = rollable?.rule === 'damage' ? (snapshotOf(worldId)?.actors ?? []).map((a) => ({ name: a.name.slice(0, 100), value: `pc:${a.actorId}` })) : [];
           choices = [...pcs, ...creatures];
         } else if (i.commandName === 'target') {
-          if (isGm(i.user.id)) {
+          if (isGm(i.user.id, worldId)) {
             choices = [
               { name: '— clear target —', value: 'clear' },
               ...(snapshotOf(worldId)?.targets ?? []).map((t) => ({ name: `${t.name}${t.offGuard ? ' (off-guard)' : ''}`.slice(0, 100), value: t.tokenId })),
@@ -1948,7 +1950,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         } else {
           const actor = autocompleteActor(i, worldId);
           if (focused.name === 'what') {
-            if (!actor && i.commandName === 'roll' && isGm(i.user.id)) choices = gmAllRolls(worldId);
+            if (!actor && i.commandName === 'roll' && isGm(i.user.id, worldId)) choices = gmAllRolls(worldId);
             else choices = listRollables(actor).map((r) => ({ name: r.name, value: r.key }));
           } else {
             const rollable = findRollable(actor, splitWhat(i.options.getString('what')).key);

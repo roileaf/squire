@@ -1,5 +1,6 @@
 import { getSetting } from './settings.js';
 import { getAdapter } from './adapters/index.js';
+import { discordIds } from './lib/mapping.js';
 import { kingdomSnapshot } from './adapters/pf2e-kingdom.js';
 
 function absoluteUrl(path) {
@@ -60,6 +61,7 @@ export async function buildSnapshot() {
     worldTitle: game.world.title,
     syncedAt: new Date().toISOString(),
     channels: linkedChannels(),
+    gmDiscordIds: discordIds(getSetting('gmIds')).ids,
     targets: adapter.targets ? await adapter.targets() : [],
     mappings: rows.map(({ discordId, foundryUserId, actorId }) => ({ discordId: String(discordId).trim(), foundryUserId, actorId: actorId || null })),
     actors,

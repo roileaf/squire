@@ -19,6 +19,8 @@ export function registerSettings(MappingApp, SearchApp, SpellingsApp) {
   game.settings.register(MODULE_ID, 'mappings', { scope: 'world', config: false, type: Array, default: [] });
   // Discord channel IDs (comma-separated) that belong to this campaign.
   game.settings.register(MODULE_ID, 'channels', { scope: 'world', config: false, type: String, default: '' });
+  // Discord user IDs (comma-separated) of this campaign's GMs. Empty: the bot's own list (GM_DISCORD_IDS).
+  game.settings.register(MODULE_ID, 'gmIds', { scope: 'world', config: false, type: String, default: '' });
   game.settings.register(MODULE_ID, 'lastImportedId', { scope: 'world', config: false, type: Number, default: 0 });
   game.settings.register(MODULE_ID, 'legacyMigrated', { scope: 'world', config: false, type: Boolean, default: false });
 

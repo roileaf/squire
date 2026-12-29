@@ -1,5 +1,5 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
-import { validateMappings } from './lib/mapping.js';
+import { discordIds, validateMappings } from './lib/mapping.js';
 import { syncNow, syncState } from './sync.js';
 import { getAdapter } from './adapters/index.js';
 import { botRequest } from './api.js';
@@ -43,6 +43,7 @@ export class MappingApp extends HandlebarsApplicationMixin(ApplicationV2) {
       botUrl: getSetting('botUrl'),
       botToken: getSetting('botToken'),
       channels: getSetting('channels'),
+      gmIds: getSetting('gmIds'),
       rows,
       syncStatus: syncState.lastError
         ? syncState.lastError
@@ -81,6 +82,11 @@ export class MappingApp extends HandlebarsApplicationMixin(ApplicationV2) {
       ui.notifications.error(msg);
       return;
     }
+    const gms = discordIds(data.gmIds);
+    if (gms.bad) {
+      ui.notifications.error(game.i18n.format('SQUIRE.Errors.BadId', { id: gms.bad }));
+      return;
+    }
     await setSetting('botUrl', String(data.botUrl ?? '').trim());
     await setSetting('botToken', String(data.botToken ?? '').trim());
     const channels = String(data.channels ?? '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
@@ -90,6 +96,7 @@ export class MappingApp extends HandlebarsApplicationMixin(ApplicationV2) {
       return;
     }
     await setSetting('channels', channels.join(', '));
+    await setSetting('gmIds', gms.ids.join(', '));
     await setSetting('mappings', rows.filter((r) => r.discordId));
     ui.notifications.info(game.i18n.localize('SQUIRE.Setup.Saved'));
     await syncNow();

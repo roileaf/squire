@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateMappings } from './mapping.js';
+import { discordIds, validateMappings } from './mapping.js';
 
 const ID1 = '111111111111111111';
 const ID2 = '222222222222222222';
@@ -51,4 +51,10 @@ for (const bad of ['abc', '1234', '1234567890123456789012', '12345678901234567x'
 
 test('surrounding whitespace is tolerated', () => {
   assert.deepEqual(validateMappings([{ discordId: ` ${ID1} `, foundryUserId: 'u1', actorId: 'a1' }]), { ok: true });
+});
+
+test('discordIds reads a typed list: commas, spaces or lines, each ID once, and names the first that is not one', () => {
+  assert.deepEqual(discordIds(` ${ID1}, ${ID2}\n${ID1} `), { ids: [ID1, ID2], bad: null });
+  assert.deepEqual(discordIds(`${ID1}, bob, 12`), { ids: [ID1], bad: 'bob' });
+  for (const empty of ['', '  ', null, undefined]) assert.deepEqual(discordIds(empty), { ids: [], bad: null });
 });

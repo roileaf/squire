@@ -24,7 +24,7 @@ const leaderText = (kingdom, role) => {
   return name ? `${roleLabel(role)}: ${name}` : roleLabel(role);
 };
 
-export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snapshotOf, resolveActor, postRoll, refreshGmDms, postMessage, fail, UserError, ephemeral, client, log = console }) {
+export function createKingdomHandlers({ store, rng, isGm, worldFor, snapshotOf, resolveActor, postRoll, refreshGmDms, postMessage, fail, UserError, ephemeral, client, log = console }) {
   function kingdomOf(worldId) {
     const kingdom = snapshotOf(worldId)?.kingdom;
     if (!kingdom) throw new UserError(NO_KINGDOM);
@@ -33,9 +33,9 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
 
   /** The linked player's character, or null for a GM without one. */
   function rollerOf(i, worldId) {
-    const res = resolveActor(snapshotOf(worldId), i.user.id, { gmIds });
+    const res = resolveActor(snapshotOf(worldId), i.user.id);
     if (res.actor) return res.actor;
-    if (isGm(i.user.id)) return null;
+    if (isGm(i.user.id, worldId)) return null;
     return fail(res.error, i);
   }
 
@@ -268,7 +268,7 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
     }
     const step = TURN_STEPS[sub];
     if (!step) throw new UserError('Unknown kingdom command.');
-    if (!isGm(i.user.id)) fail('not-gm');
+    if (!isGm(i.user.id, worldId)) fail('not-gm');
     let partial = step(kingdom, rng);
     // No dice to show: the card lists what the step will do.
     if (partial.rule === 'info' && !partial.publicResult) partial = { ...partial, publicResult: partial.effects.map((e) => e.label).join(' · ') || 'Nothing to do' };
@@ -351,8 +351,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
 
   const buttons = {
     async kapply(i, id, extra) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = kingdomRollOf(id);
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       const idx = Number(extra);
       const effects = effectsOf(roll);
       const effect = effects[idx];
@@ -368,8 +368,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
     },
 
     async kapplyall(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = kingdomRollOf(id);
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       // choice groups are left to their option buttons, costs and maybe-choices to their own Apply buttons
       const todo = applicableEffects(effectsOf(roll), roll.effectStates, { skipCosts: true, skipMaybeChoice: true });
       if (!todo.length) throw new UserError('Nothing left to apply.');
@@ -381,8 +381,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
      * Once one is picked, the others are refused.
      */
     async kopt(i, id, extra) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = kingdomRollOf(id);
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       const [group, option] = String(extra ?? '').split('.').map(Number);
       const effects = effectsOf(roll);
       const members = effects.map((effect, idx) => ({ effect, idx })).filter(({ effect }) => effect.choice && effect.choice.group === group);
@@ -401,8 +401,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
 
     /** Add the event /kingdom event rolled to the ongoing events (continuous and settlement events). */
     async kevadd(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = rollOfKind(id, 'kingdom-event');
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       if (!roll.event || !(roll.event.continuous || roll.event.settlementTrait)) throw new UserError('That event is not continuous, so it is not added as an ongoing event.');
       if (sentToFoundry(roll.eventSteps?.add)) throw new UserError('Already sent to Foundry.');
       const sceneId = roll.event.settlementTrait ? kingdomOf(roll.worldId).settlement?.sceneId : null;
@@ -411,8 +411,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
 
     /** Ask the event's first-stage leader, in the channel the event was rolled in, to roll the event check. */
     async kevping(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = rollOfKind(id, 'kingdom-event');
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       if (!roll.event) throw new UserError('That roll no longer exists.');
       const kingdom = kingdomOf(roll.worldId);
       const event = (kingdom.events ?? []).find((e) => e.id === roll.event.id) ?? roll.event;
@@ -432,8 +432,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
     },
 
     async kevstage(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = rollOfKind(id, 'kingdom-eventcheck');
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       if (sentToFoundry(roll.eventSteps?.stage) || sentToFoundry(roll.eventSteps?.resolve)) throw new UserError('Already sent to Foundry.');
       if (!eventCheckSteps(roll).next) throw new UserError('This event has no further stage.');
       ongoingFor(roll);
@@ -441,8 +441,8 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
     },
 
     async kevresolve(i, id) {
-      if (!isGm(i.user.id)) fail('not-gm');
       const roll = rollOfKind(id, 'kingdom-eventcheck');
+      if (!isGm(i.user.id, roll.worldId)) fail('not-gm');
       if (sentToFoundry(roll.eventSteps?.resolve) || sentToFoundry(roll.eventSteps?.stage)) throw new UserError('Already sent to Foundry.');
       if (!eventCheckSteps(roll).resolve) throw new UserError("This result doesn't resolve the event.");
       ongoingFor(roll);
@@ -454,7 +454,7 @@ export function createKingdomHandlers({ store, gmIds, rng, isGm, worldFor, snaps
       const old = store.getRoll(id);
       if (!old || old.kind !== 'kingdom') throw new UserError('That roll no longer exists.');
       const owner = snapshotOf(old.worldId)?.actors?.find((a) => a.actorId === old.actorId)?.ownerDiscordId;
-      if (old.discordId !== i.user.id && owner !== i.user.id && !isGm(i.user.id)) throw new UserError('Only the person who rolled this (or a GM) can reroll it.');
+      if (old.discordId !== i.user.id && owner !== i.user.id && !isGm(i.user.id, old.worldId)) throw new UserError('Only the person who rolled this (or a GM) can reroll it.');
       if (old.fortune) throw new UserError(`${old.label} is a fortune activity, so it can't be rerolled.`);
       if (old.rerollOf) throw new UserError("A reroll can't be rerolled.");
       if (old.rerolled) throw new UserError('This roll was already rerolled.');
