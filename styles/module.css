@@ -19,6 +19,26 @@
 }
 .squire-setup .squire-spellings th:last-child,
 .squire-setup .squire-spellings td:last-child { width: 2.5rem; }
+.squire-setup .squire-bring-in {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.squire-setup .squire-bring-in .hint { margin: 0; }
+.squire-setup .squire-bring-in blockquote {
+  margin: 0;
+  max-height: 7rem;
+  overflow-y: auto;
+  user-select: text;
+}
+.squire-setup .squire-bring-step {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.squire-setup .squire-bring-step strong { flex: 1; }
+.squire-setup .squire-bring-step button { flex: none; width: auto; margin: 0; }
+.squire-setup .squire-bring-step input { flex: 3; }
 .squire-setup .squire-row-remove {
   width: 2rem;
   margin: 0;
@@ -443,7 +463,7 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 }
 .squire-assistant .squire-composer textarea {
   resize: none;
-  min-height: 4.5rem;
+  min-height: 3.4rem;
   padding: 0.6rem 0.7rem;
   border: none;
   border-radius: 0;
@@ -539,6 +559,21 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   letter-spacing: 0.05em;
   color: var(--sq-muted);
 }
+/* bring in, copy or restart the conversation; each button shrinks to fit */
+.squire-assistant .squire-thread-bar {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--sq-line);
+}
+.squire-assistant .squire-thread-bar .squire-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .squire-assistant .squire-icon {
   flex: none;
   width: 1.8rem;
@@ -564,7 +599,11 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.squire-assistant .squire-panel-head > span:first-child { flex: none; }
 .squire-assistant .squire-usage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-inline-end: 0.3rem;
   font-weight: 400;
   text-transform: none;
@@ -591,7 +630,24 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 }
 .squire-assistant .squire-answer li { margin-bottom: 0.3rem; text-align: start; }
 .squire-assistant .squire-answer li::marker { color: var(--sq-accent); }
-.squire-assistant .squire-answer > :last-child { margin-bottom: 0; }
+.squire-assistant .squire-reply > :last-child { margin-bottom: 0; }
+/* one question and its answer */
+.squire-assistant .squire-turn + .squire-turn {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--sq-line);
+}
+.squire-assistant .squire-answer p.squire-asked {
+  width: fit-content;
+  max-width: 90%;
+  margin: 0 0 0.6rem;
+  margin-inline-start: auto;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--sq-radius);
+  background: var(--sq-surface-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .squire-assistant .squire-label { font-weight: 700; }
 /* names in the answer that link to an actor or journal (Foundry content links) */
 .squire-assistant .squire-answer a.squire-link {

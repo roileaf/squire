@@ -7,7 +7,7 @@
       <span class="squire-pins-hint"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Hint"}}</span>
       {{/each}}
     </div>
-    <textarea name="question" rows="3" placeholder="{{localize "SQUIRE.Assistant.AskPlaceholder"}}">{{question}}</textarea>
+    <textarea name="question" rows="2" placeholder="{{localize "SQUIRE.Assistant.AskPlaceholder"}}">{{question}}</textarea>
     <div class="squire-composer-bar">
       <button type="button" data-action="depth" class="squire-chip squire-depth{{#if deep}} active{{/if}}" data-tooltip="{{#if deep}}{{localize "SQUIRE.Assistant.Deep"}}{{else}}{{localize "SQUIRE.Assistant.Fast"}}{{/if}}">
         {{#if deep}}<i class="fa-solid fa-brain"></i> {{localize "SQUIRE.Assistant.Deep"}}{{else}}<i class="fa-solid fa-bolt"></i> {{localize "SQUIRE.Assistant.Fast"}}{{/if}}
@@ -28,13 +28,18 @@
 
   <div class="squire-answer-panel">
     <header class="squire-panel-head">
-      <span><i class="fa-solid fa-scroll"></i> {{localize "SQUIRE.Assistant.Answer"}}</span>
+      <span><i class="fa-solid fa-scroll"></i> {{localize "SQUIRE.Assistant.Conversation"}}</span>
       <span class="squire-model{{#unless model}} hidden{{/unless}}" data-tooltip="{{localize "SQUIRE.Assistant.ModelHint"}}">{{model}}</span>
       <span class="squire-spacer"></span>
       <span class="squire-usage" data-tooltip="{{localize "SQUIRE.Assistant.UsageHint"}}">{{usage}}</span>
       <button type="button" class="squire-icon" data-action="save" data-tooltip="{{localize "SQUIRE.Assistant.Save"}}" aria-label="{{localize "SQUIRE.Assistant.Save"}}"><i class="fa-solid fa-bookmark"></i></button>
       <button type="button" class="squire-icon" data-action="copy" data-tooltip="{{localize "SQUIRE.Assistant.Copy"}}" aria-label="{{localize "SQUIRE.Assistant.Copy"}}"><i class="fa-solid fa-copy"></i></button>
     </header>
+    <div class="squire-thread-bar">
+      <button type="button" class="squire-chip" data-action="bringIn" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ButtonHint"}}"><i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Button"}}</button>
+      <button type="button" class="squire-chip{{#unless hasTurns}} hidden{{/unless}}" data-action="copyConversation" data-tooltip="{{localize "SQUIRE.Assistant.CopyConversationHint"}}"><i class="fa-solid fa-copy"></i> {{localize "SQUIRE.Assistant.CopyConversation"}}</button>
+      <button type="button" class="squire-chip{{#unless hasTurns}} hidden{{/unless}}" data-action="newConversation" data-tooltip="{{localize "SQUIRE.Assistant.NewConversationHint"}}"><i class="fa-solid fa-plus"></i> {{localize "SQUIRE.Assistant.NewConversation"}}</button>
+    </div>
     <div class="squire-thinking hidden" role="status">
       <div class="squire-progress"></div>
       <span>{{localize "SQUIRE.Assistant.Thinking"}}</span>

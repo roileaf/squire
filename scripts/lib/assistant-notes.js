@@ -4,7 +4,7 @@ export const NOTES_PAGES = ['Sessions', 'Improvised', 'Notes'];
 export const NOTES_FLAG = 'assistantNotes';
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
+export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -12,7 +12,7 @@ const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
  * The dir attribute for a text that is mostly Hebrew or Arabic. Counted in words over the whole text: going by the
  * first letter would flip each line that happens to start with an English name.
  */
-function dirAttribute(text) {
+export function dirAttribute(text) {
   const count = (words) => (String(text ?? '').match(words) ?? []).length;
   const rtl = count(/[\u0590-\u08ff]+/g);
   return rtl && rtl >= count(/[a-z]+/gi) ? ' dir="rtl"' : '';

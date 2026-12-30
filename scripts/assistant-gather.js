@@ -2,6 +2,7 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { buildContext, splitPassages, pinnedText } from './lib/assistant-context.js';
 import { NOTES_PAGES, NOTES_FLAG, appendEntry, notesText } from './lib/assistant-notes.js';
+import { CHATS_FLAG, chatHtml, sameName } from './lib/assistant-chat.js';
 import { cleanText } from './lib/search-index.js';
 
 const NOTES_NAME = 'Assistant Notes';
@@ -68,6 +69,34 @@ export async function appendToNotes(pageName, text, { sections = false } = {}) {
   if (!page) throw new Error(`no page ${pageName}`);
   const html = appendEntry(page.text?.content ?? '', { date: new Date().toLocaleString(), text, sections, makeId: () => foundry.utils.randomID() });
   await page.update({ 'text.content': html });
+}
+
+/* -------------------------------------------- */
+/*  Conversations brought in from Claude        */
+/* -------------------------------------------- */
+
+export const isChats = (entry) => !!entry?.getFlag?.(MODULE_ID, CHATS_FLAG);
+
+/** The page of a conversation brought in earlier under this name, if any. */
+export function findChat(name) {
+  return game.journal.find(isChats)?.pages.find((p) => sameName(p.name, name)) ?? null;
+}
+
+/** Saves a pasted conversation as a page of the GM-only conversations journal (replacing the one with that name). */
+export async function saveChat(name, text) {
+  const content = chatHtml(text);
+  const page = findChat(name);
+  if (page) {
+    await page.update({ 'text.content': content });
+    return page;
+  }
+  const journal = game.journal.find(isChats) ?? (await CONFIG.JournalEntry.documentClass.create({
+    name: game.i18n.localize('SQUIRE.Assistant.BringIn.Journal'),
+    ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
+    flags: { [MODULE_ID]: { [CHATS_FLAG]: true } },
+  }));
+  const [created] = await journal.createEmbeddedDocuments('JournalEntryPage', [{ name, type: 'text', text: { content } }]);
+  return created;
 }
 
 /* -------------------------------------------- */
@@ -175,7 +204,10 @@ async function pinnedPart(pins) {
     const pages = doc.documentName === 'JournalEntryPage'
       ? [doc]
       : [...doc.pages.contents].filter((p) => p.type === 'text').sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-    for (const page of pages) passages.push(...pagePassages(page));
+    for (const page of pages) {
+      const whole = isChats(page.parent);
+      passages.push(...pagePassages(page).map((p) => (whole ? { ...p, whole } : p)));
+    }
   }
   return { text: pinnedText(items), passages };
 }
@@ -306,8 +338,12 @@ async function safe(name, fn, fallback = '') {
   }
 }
 
-/** Budgeted context for /api/assistant/ask: notes, scene, combat, tokens and the best story passages. */
-export async function gatherContext({ question = '', transcript = '', pins = [] } = {}) {
+/**
+ * Budgeted context for /api/assistant/ask: notes, scene, combat, tokens and the best story passages.
+ * reserve: tokens the conversation so far takes out of the budget (at most half of it).
+ */
+export async function gatherContext({ question = '', transcript = '', pins = [], reserve = 0 } = {}) {
+  const budget = Number(getSetting('assistantBudget')) || 15000;
   const [notes, scene, pinned, combat, tokens, passages] = await Promise.all([
     safe('notes', notesPart),
     safe('scene', scenePart),
@@ -326,6 +362,6 @@ export async function gatherContext({ question = '', transcript = '', pins = [] 
     tokens,
     passages,
     query: `${question} ${transcript}`,
-    budgetTokens: Number(getSetting('assistantBudget')) || 15000,
+    budgetTokens: Math.max(Math.ceil(budget / 2), budget - reserve),
   });
 }

@@ -1,6 +1,8 @@
 import { MODULE_ID, getSetting, setSetting } from './settings.js';
 import { botRequest, botStream, notifyOnce } from './api.js';
-import { appendToNotes, gatherContext, linkTargets, pinOf } from './assistant-gather.js';
+import { appendToNotes, gatherContext, isChats, linkTargets, pinOf } from './assistant-gather.js';
+import { BringInApp } from './bring-in-app.js';
+import { conversationText, followUpQuery, historyFor, historyTokens } from './lib/assistant-chat.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
@@ -78,9 +80,38 @@ function paintAnswer(el, text, links = null) {
   el.replaceChildren(...nodes);
 }
 
-const STREAM_LOCKED = '[data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
+/**
+ * The open conversation, oldest turn first: { question, answer, links, answeredBy, sources, sourceList }.
+ * Kept here, not in the window, so it survives closing and reopening it (a reload clears it).
+ */
+let turns = [];
+
+/** One question and its answer; everything typed or written by the model goes in as text. */
+function turnElement(turn) {
+  const el = document.createElement('article');
+  el.className = 'squire-turn';
+  const asked = document.createElement('p');
+  asked.className = 'squire-asked';
+  asked.dir = 'auto';
+  asked.textContent = turn.question;
+  const reply = document.createElement('div');
+  reply.className = 'squire-reply';
+  paintAnswer(reply, turn.answer, turn.links);
+  el.append(asked, reply);
+  return el;
+}
+
+const STREAM_LOCKED = '[data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.${key}`);
+
+const QUICK_LABEL = { npc: 'Npc', here: 'Here', next: 'Next', name: 'Name' };
+
+/** How a quick button's question reads in the conversation: "What would they say? (Oleg) · typed detail". */
+function quickLabel({ quick, target, question }) {
+  const label = t(`Quick.${QUICK_LABEL[quick]}`);
+  return [target ? `${label} (${target})` : label, question].filter(Boolean).join(' · ');
+}
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -100,7 +131,7 @@ function listenVocabulary() {
     [canvas?.scene?.name],
     game.scenes.map((s) => s.name),
     game.actors.filter((a) => !a.hasPlayerOwner).map((a) => a.name),
-    game.journal.filter((j) => j.id !== notesId).map((j) => j.name),
+    game.journal.filter((j) => j.id !== notesId && !isChats(j)).map((j) => j.name),
   ]);
 }
 
@@ -140,6 +171,9 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       cancel: AssistantApp.#onCancel,
       save: AssistantApp.#onSave,
       copy: AssistantApp.#onCopy,
+      newConversation: AssistantApp.#onNewConversation,
+      copyConversation: AssistantApp.#onCopyConversation,
+      bringIn: AssistantApp.#onBringIn,
       endSession: AssistantApp.#onEndSession,
       approveSummary: AssistantApp.#onApproveSummary,
       savePacks: AssistantApp.#onSavePacks,
@@ -150,7 +184,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static PARTS = {
     status: { template: `modules/${MODULE_ID}/templates/assistant-status.hbs` },
-    main: { template: `modules/${MODULE_ID}/templates/assistant.hbs`, scrollable: ['.squire-answer', '.squire-assistant-packs'] },
+    main: { template: `modules/${MODULE_ID}/templates/assistant.hbs`, scrollable: ['.squire-assistant-packs'] },
   };
 
   #status = null;
@@ -162,11 +196,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #localKey = JSON.stringify(null);
 
   #question = '';
-  #answer = '';
-  /** { model, local } of the last answer, from the bot's response headers. */
-  #answeredBy = null;
-  /** Name lookup for the links in answers (linkIndex), rebuilt with each ask. */
-  #links = null;
+  /** Where the GM scrolled the conversation to; null: show the latest question. */
+  #threadScroll = null;
+  /** While an answer streams in: keep its question in view until the GM scrolls away. */
+  #follow = true;
   #streaming = false;
   #controller = null;
   #depth = 'fast';
@@ -174,13 +207,12 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #busy = false;
   #summarising = false;
   #usage = { sent: 0, received: 0, session: 0 };
-  #sources = '';
-  #sourceList = [];
   #linesFollow = true;
   #linesScroll = 0;
 
   async _prepareContext() {
     const status = this.#status;
+    const last = turns.at(-1);
     const chosen = new Set(getSetting('assistantPacks') ?? []);
     const packs = game.packs
       .filter((p) => p.documentName === 'JournalEntry')
@@ -196,13 +228,13 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       lines: status?.lines ?? [],
       channels: this.#channels.map((c) => ({ ...c, selected: c.id === this.#channel })),
       question: this.#question,
-      answer: this.#answer,
+      hasTurns: turns.length > 0,
       streaming: this.#streaming,
       busy: this.#busy,
       summarising: this.#summarising,
       usage: formatUsage(this.#usage),
-      sources: this.#sources,
-      sourcesTooltip: sourcesTooltip(this.#sourceList),
+      sources: last?.sources ?? '',
+      sourcesTooltip: sourcesTooltip(last?.sourceList ?? []),
       deep: this.#depth === 'deep',
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
@@ -210,7 +242,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       pins: getSetting('assistantPinned') ?? [],
       languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
       local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${{ summary: 'Summary', fast: 'Fast', typed: 'Typed' }[o.key]}` })),
-      model: modelBadge(this.#answeredBy ?? {}),
+      model: modelBadge(last?.answeredBy ?? {}),
     };
   }
 
@@ -269,9 +301,9 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
         await setSetting('assistantLocal', prefs);
       }));
       this.#lockForStream(this.#streaming);
-      this.#showThinking(this.#streaming && !this.#answer);
-      const answerEl = this.#answerEl();
-      if (answerEl) paintAnswer(answerEl, this.#answer, this.#links);
+      this.#showThinking(this.#streaming && !turns.at(-1)?.answer);
+      this.#answerEl()?.addEventListener('scroll', () => this.#noteScroll(), { passive: true });
+      this.#paintThread();
     }
   }
 
@@ -332,14 +364,51 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return this.element?.querySelector('.squire-answer');
   }
 
+  /** Redraws the whole conversation in place, and what depends on there being one. */
+  #paintThread() {
+    const el = this.#answerEl();
+    if (!el) return;
+    const at = this.#threadScroll;
+    el.replaceChildren(...turns.map(turnElement));
+    if (at === null) this.#showLatest();
+    else el.scrollTop = at;
+    for (const b of this.element.querySelectorAll('[data-action="newConversation"], [data-action="copyConversation"]')) b.classList.toggle('hidden', !turns.length);
+    const box = this.element.querySelector('textarea[name="question"]');
+    if (box) box.placeholder = t(turns.length ? 'FollowUpPlaceholder' : 'AskPlaceholder');
+  }
+
+  /** A scroll the window did not make itself: the GM is reading somewhere else, so stay there. */
+  #noteScroll() {
+    const top = this.#answerEl()?.scrollTop ?? 0;
+    if (Math.abs(top - (this.#threadScroll ?? 0)) > 2) this.#follow = false;
+    this.#threadScroll = top;
+  }
+
+  /** Scrolls the latest question to the top, or as far as the text under it allows. */
+  #showLatest() {
+    const el = this.#answerEl();
+    const turn = el?.lastElementChild;
+    if (!turn) return;
+    el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop;
+    this.#threadScroll = el.scrollTop;
+  }
+
+  /** The question box's text, here and on screen. */
+  #setQuestion(text) {
+    this.#question = text;
+    const box = this.element?.querySelector('textarea[name="question"]');
+    if (box) box.value = text;
+  }
+
   /** Writes the answering model's badge in place (no re-render). */
   #paintModel() {
     const el = this.element?.querySelector('.squire-model');
     if (!el) return;
-    const label = modelBadge(this.#answeredBy ?? {});
+    const by = turns.at(-1)?.answeredBy;
+    const label = modelBadge(by ?? {});
     el.textContent = label;
     el.classList.toggle('hidden', !label);
-    el.classList.toggle('local', !!this.#answeredBy?.local);
+    el.classList.toggle('local', !!by?.local);
   }
 
   /** Writes the usage readout in place (no re-render). */
@@ -352,10 +421,11 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #paintSources() {
     const el = this.element?.querySelector('.squire-sources');
     if (!el) return;
-    el.classList.toggle('hidden', !this.#sources);
+    const { sources = '', sourceList = [] } = turns.at(-1) ?? {};
+    el.classList.toggle('hidden', !sources);
     const span = el.querySelector('span');
-    if (span) span.textContent = this.#sources;
-    el.dataset.tooltipHtml = sourcesTooltip(this.#sourceList);
+    if (span) span.textContent = sources;
+    el.dataset.tooltipHtml = sourcesTooltip(sourceList);
   }
 
   /** A fresh session (listen, stop, clear): the running total starts again. */
@@ -364,49 +434,58 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#paintUsage();
   }
 
+  /** Asks the bot: a typed question continues the conversation, a quick button starts a new one. */
   async #ask({ question = '', quick, target, actorName } = {}) {
     if (this.#streaming) return;
     this.#streaming = true;
-    this.#answer = '';
     const controller = new AbortController();
     this.#controller = controller;
-    const answerEl = this.#answerEl();
-    if (answerEl) answerEl.replaceChildren();
-    this.#sources = '';
-    this.#sourceList = [];
+    const before = turns;
+    const earlier = quick ? [] : before;
+    const history = historyFor(earlier);
+    const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [] };
+    turns = [...earlier, turn];
+    const typed = this.#question;
+    this.#setQuestion('');
+    this.#follow = true;
+    this.#threadScroll = null;
+    this.#paintThread();
     this.#paintSources();
-    this.#answeredBy = null;
     this.#paintModel();
     this.#lockForStream(true);
     this.#showThinking(true);
     let sent = 0;
     try {
-      const query = quickQuery({ question, quick, target, actorName, sceneName: canvas?.scene?.name });
+      const query = quickQuery({ question: quick ? question : followUpQuery(question, earlier), quick, target, actorName, sceneName: canvas?.scene?.name });
       const [context, targets] = await Promise.all([
-        gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [] }),
+        gatherContext({ question: query, transcript: (this.#status?.lines ?? []).join('\n'), pins: getSetting('assistantPinned') ?? [], reserve: historyTokens(history) }),
         linkTargets(getSetting('assistantPinned') ?? []).catch(() => []),
       ]);
-      this.#links = linkIndex(targets);
-      this.#sources = sourcesLine(context?.sections);
-      this.#sourceList = sourceTitles(context?.sections);
+      turn.links = linkIndex(targets);
+      turn.sources = sourcesLine(context?.sections);
+      turn.sourceList = sourceTitles(context?.sections);
       this.#paintSources();
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined, names: spellings() },
+        { world: world(), question, quick, target, history, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined, names: spellings() },
         {
           signal: controller.signal,
           onResponse: (res) => {
             sent = Number(res.headers?.get?.('x-squire-prompt-tokens')) || 0;
             const model = res.headers?.get?.('x-squire-model');
-            this.#answeredBy = model ? { model, local: res.headers.get('x-squire-local') === '1' } : null;
+            turn.answeredBy = model ? { model, local: res.headers.get('x-squire-local') === '1' } : null;
             this.#paintModel();
           },
           onChunk: (text) => {
-            this.#answer += text;
-            if (this.#answer) this.#showThinking(false);
-            const el = this.#answerEl();
-            if (el) paintAnswer(el, this.#answer, this.#links);
+            turn.answer += text;
+            if (turn.answer) this.#showThinking(false);
+            const reply = this.#answerEl()?.querySelector('.squire-turn:last-child .squire-reply');
+            if (!reply || turns.at(-1) !== turn) return;
+            // Text can arrive before the browser reports the GM's scroll, so look first.
+            this.#noteScroll();
+            paintAnswer(reply, turn.answer, turn.links);
+            if (this.#follow) this.#showLatest();
           },
         },
       );
@@ -415,17 +494,26 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     } finally {
       if (this.#controller === controller) this.#controller = null;
       this.#streaming = false;
+      // Nothing came back (error or cancelled early): the conversation and the question are as before.
+      if (!turn.answer.trim() && turns.includes(turn)) {
+        turns = before;
+        if (!this.#question) this.#setQuestion(typed);
+        this.#threadScroll = null;
+        this.#paintThread();
+        this.#paintSources();
+        this.#paintModel();
+      }
       this.#lockForStream(false);
       this.#showThinking(false);
       if (sent) {
-        const received = Math.ceil(this.#answer.length / 4);
+        const received = Math.ceil(turn.answer.length / 4);
         this.#usage = { sent, received, session: this.#usage.session + sent + received };
         this.#paintUsage();
       }
     }
   }
 
-  /** The selected text inside the answer, else the whole answer. */
+  /** The selected text inside the conversation, else the latest answer. */
   #answerSelection() {
     const el = this.#answerEl();
     const sel = window.getSelection();
@@ -433,7 +521,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const text = sel.toString().trim();
       if (text) return text;
     }
-    return plainAnswer(this.#answer).trim();
+    return plainAnswer(turns.at(-1)?.answer).trim();
   }
 
   async #withBusy(fn) {
@@ -492,11 +580,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!ok) return;
     await this.#withBusy(() => botRequest('POST', '/api/assistant/clear', { world: world() }));
     this.#controller?.abort();
-    this.#answer = '';
-    this.#links = null;
-    this.#sources = '';
-    this.#sourceList = [];
-    this.#answeredBy = null;
+    turns = [];
     this.#summaryDraft = null;
     this.#resetUsage();
     this.render({ parts: ['main'] });
@@ -547,6 +631,31 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (text) await game.clipboard.copyPlainText(text);
   }
 
+  /** Starts over with an empty conversation; the transcript stays. */
+  static #onNewConversation() {
+    if (this.#streaming) return;
+    turns = [];
+    this.#paintThread();
+    this.#paintSources();
+    this.#paintModel();
+    this.element.querySelector('textarea[name="question"]')?.focus();
+  }
+
+  /** The whole conversation as text, to paste into a Claude chat. */
+  static async #onCopyConversation() {
+    const text = conversationText(turns, { intro: t('ConversationIntro'), gm: t('ConversationGm'), assistant: t('ConversationAssistant') });
+    if (!text) return;
+    await game.clipboard.copyPlainText(text);
+    ui.notifications.info(t('ConversationCopied'));
+  }
+
+  static #onBringIn() {
+    // Already open (perhaps with text pasted): show that one.
+    const open = foundry.applications.instances.get(BringInApp.DEFAULT_OPTIONS.id);
+    if (open) return open.bringToFront();
+    new BringInApp({ onDone: (pin) => this.#addPins([pin]) }).render({ force: true });
+  }
+
   static async #onEndSession() {
     // Ignore repeat clicks while a summary (or another bot call) is running.
     if (this.#summarising || this.#busy) return;
@@ -585,7 +694,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const fresh = pins.filter((p) => p && !current.some((c) => c.uuid === p.uuid));
     if (!fresh.length) return;
     await setSetting('assistantPinned', [...current, ...fresh]);
-    this.render({ parts: ['main'] });
+    // The window may have been closed meanwhile (bringing in a conversation has its own).
+    if (this.rendered) this.render({ parts: ['main'] });
   }
 
   async #onDrop(event) {

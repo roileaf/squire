@@ -28,6 +28,18 @@ function spellings(v) {
   return out;
 }
 
+const MAX_TURNS = 6;
+const MAX_ANSWER = 6000;
+
+/** The conversation so far ([{ question, answer }]): the latest whole turns, capped; anything else gives []. */
+function turns(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(-MAX_TURNS)
+    .filter((t) => typeof t?.question === 'string' && typeof t.answer === 'string' && t.answer.trim())
+    .map((t) => ({ question: t.question.slice(0, MAX_QUESTION), answer: t.answer.slice(0, MAX_ANSWER) }));
+}
+
 function fail(reply, err, req) {
   if (err instanceof AssistantError) return reply.code(err.status).send({ error: err.message });
   // Message only: never log the request body (it holds transcript-derived text).
@@ -94,7 +106,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   }));
 
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
-    const { world, question, quick, target, depth, context, local, language, names } = req.body ?? {};
+    const { world, question, quick, target, depth, context, local, language, names, history } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
       return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
@@ -118,6 +130,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         local: local !== false,
         language: typeof language === 'string' && LANGUAGE.test(language) ? language : undefined,
         names: spellings(names),
+        history: turns(history),
         signal: controller.signal,
         onPrompt: (tokens, answeredBy) => {
           promptTokens = tokens;

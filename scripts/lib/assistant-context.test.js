@@ -151,3 +151,24 @@ test('at most 6 story passages are sent', () => {
   const ctx = buildContext({ world, notes: '', scene: '', combat: '', tokens: '', passages, query: 'Bokken silver chain', budgetTokens: 30000 });
   assert.equal(ctx.sections.find((s) => s.story).sources.length, 6);
 });
+
+test('a brought-in conversation is sent whole while it fits, not only the matching part', () => {
+  const text = (size) => ({
+    world: {},
+    pinnedPassages: [
+      { id: 'c0', title: 'Chat', text: `Oleg runs the post. ${'x'.repeat(size)}`, whole: true },
+      { id: 'c1', title: 'Chat', text: 'Svetlana keeps a secret', whole: true },
+      { id: 'j0', title: 'Journal', text: 'Unrelated chapter text' },
+    ],
+    query: 'Oleg',
+    budgetTokens: 1000,
+  });
+  const pinned = (c) => c.sections.find((s) => s.title === 'Pinned by the GM')?.text ?? '';
+  const small = pinned(buildContext(text(10)));
+  assert.match(small, /Oleg runs/);
+  assert.match(small, /Svetlana/);
+  assert.doesNotMatch(small, /Unrelated/);
+  const big = buildContext({ ...text(10), pinnedPassages: [...text(10).pinnedPassages, { id: 'c2', title: 'Chat', text: 'y'.repeat(2000), whole: true }] });
+  assert.match(pinned(big), /Oleg runs/);
+  assert.doesNotMatch(pinned(big), /Svetlana/);
+});

@@ -84,6 +84,13 @@ export function answerLanguage({ language, question, transcript, now } = {}) {
 
 const wrap = (text) => `<data>\n${String(text ?? '').replaceAll('</data>', '</ data>')}\n</data>`;
 
+/** The GM's earlier questions and the answers given, for a follow-up ('' when this is the first question). */
+const conversation = (history) =>
+  history?.length
+    ? `## Conversation so far with the GM (oldest first; the request is a follow-up to it)\n${wrap(history.map((t) => `GM: ${t.question}\n\nYou: ${t.answer}`).join('\n\n'))}`
+    : '';
+const FOLLOW_UP_NOTE = '(This is a follow-up: take what "he", "that" or "more" refers to from the conversation so far, build on your last answer without repeating it, and answer about that rather than the latest table talk unless the GM asks about the scene.)';
+
 const render = (sections) => sections.map((s) => `## ${s.title}\n${wrap(s.text)}`).join('\n\n');
 
 /**
@@ -148,7 +155,7 @@ const COMPACT_QUESTION = {
   reminder: 'Answer the GM\'s question.',
 };
 
-function compactPrompt({ question, quick, target, sections, world, transcript, now, language }) {
+function compactPrompt({ question, quick, target, sections, world, transcript, now, language, history }) {
   const task = (quick && COMPACT_TASKS[quick]) || COMPACT_QUESTION;
   const who = String(target || '').trim() || DEFAULT_TARGET;
   const typed = String(question ?? '').trim();
@@ -163,7 +170,9 @@ function compactPrompt({ question, quick, target, sections, world, transcript, n
   const stableBody = render(sections.filter((s) => s.stable && !s.story));
   if (stableBody) stableParts.push(stableBody);
 
-  const volatileParts = [`## Task\n${request}`];
+  const talk = conversation(history);
+  const volatileParts = [`## Task\n${request}${talk ? `\n\n${FOLLOW_UP_NOTE}` : ''}`];
+  if (talk) volatileParts.push(talk);
   const volatileBody = render(sections.filter((s) => !s.stable && !s.story));
   if (volatileBody) volatileParts.push(volatileBody);
   if (transcript) volatileParts.push(`## Earlier table talk (speech-to-text, may contain errors)\n${wrap(transcript)}`);
@@ -178,10 +187,10 @@ function compactPrompt({ question, quick, target, sections, world, transcript, n
   };
 }
 
-export function buildPrompt({ question, quick, target, context, transcript, now, language, compact = false } = {}) {
+export function buildPrompt({ question, quick, target, context, transcript, now, language, history, compact = false } = {}) {
   const sections = Array.isArray(context?.sections) ? context.sections : [];
   const world = context?.world;
-  if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now, language });
+  if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now, language, history });
   const stableParts = [];
   if (world && (world.title || world.system)) {
     stableParts.push(`World: ${world.title ?? ''}${world.system ? ` (${world.system})` : ''}`.trim());
@@ -206,7 +215,9 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
   volatileParts.push(
     `## Right now in the scene (the last moments of table talk; your answer reacts to this)\n${now ? wrap(now) : '(no recent talk)'}`,
   );
-  volatileParts.push(`## GM's request\n${request}`);
+  const talk = conversation(history);
+  if (talk) volatileParts.push(talk);
+  volatileParts.push(`## GM's request\n${request}${talk ? `\n\n${FOLLOW_UP_NOTE}` : ''}`);
   const lang = answerLanguage({ language, question, transcript, now });
   if (lang) volatileParts.push(`Write your entire answer in ${lang}, including every condition line, label and stage direction.`);
 

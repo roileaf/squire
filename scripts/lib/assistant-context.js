@@ -96,15 +96,20 @@ export function pinnedText(items = []) {
 /**
  * Passages of the journals the GM pinned, within maxTokens: the ones matching the question (best
  * first while they fit), or from the start when nothing matches; returned in chapter order.
+ * A conversation brought in from Claude (`whole`) goes in full when it fits.
  */
 function pickPinned(pinnedPassages, query, maxTokens) {
   const order = new Map(pinnedPassages.map((p, i) => [p.id, i]));
-  const ranked = scorePassages(pinnedPassages, query);
-  const candidates = ranked.length ? ranked : pinnedPassages;
-  const chosen = [];
-  let room = maxTokens;
+  const costOf = (p) => estimateTokens(`### ${p.title}\n${p.text}`) + 1;
+  const whole = pinnedPassages.filter((p) => p.whole);
+  const wholeCost = whole.reduce((n, p) => n + costOf(p), 0);
+  const chosen = wholeCost <= maxTokens ? whole : [];
+  const left = pinnedPassages.filter((p) => !chosen.includes(p));
+  const ranked = scorePassages(left, query);
+  const candidates = ranked.length || chosen.length ? ranked : left;
+  let room = maxTokens - (chosen.length ? wholeCost : 0);
   for (const p of candidates) {
-    const cost = estimateTokens(`### ${p.title}\n${p.text}`) + 1;
+    const cost = costOf(p);
     if (cost > room) continue;
     chosen.push(p);
     room -= cost;

@@ -335,7 +335,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     transcript.clear(world);
   }
 
-  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names }) {
+  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names, history }) {
     const deep = depth === 'deep';
     const sinceMs = now() - (deep ? DEEP_WINDOW_MS : FAST_WINDOW_MS);
     const lines = respell(transcript.lines(world, { sinceMs }), names);
@@ -359,6 +359,7 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
       transcript: earlier.length ? transcript.format(earlier) : '',
       now: recent.length ? transcript.format(recent) : '',
       language,
+      history,
       // Small local models follow a short, task-first prompt far better than the full rule set.
       compact: route.llm.provider === 'openai',
     });

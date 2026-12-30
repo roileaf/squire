@@ -894,3 +894,10 @@ test('close stops a transcriber the bot runs', async () => {
   assert.deepEqual(proc.calls, ['stop']);
   await setup().assistant.close();
 });
+
+test('ask puts the conversation so far in the prompt', async () => {
+  const { assistant, prompts } = setup();
+  await collect(assistant.ask({ world: 'w1', question: 'and why?', history: [{ question: 'Who is Oleg?', answer: 'A trapper.' }] }));
+  assert.match(prompts[0].volatile, /GM: Who is Oleg\?/);
+  assert.match(prompts[0].volatile, /You: A trapper\./);
+});

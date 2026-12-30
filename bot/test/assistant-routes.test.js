@@ -290,3 +290,17 @@ test('listen passes a cleaned vocabulary list', async () => {
   await app.inject({ method: 'POST', url: '/api/assistant/listen', headers: auth, payload });
   assert.deepEqual(seen.vocabulary, ['Bokken', 'Oleg']);
 });
+
+test('ask passes the conversation so far, cleaned and capped', async () => {
+  const seen = [];
+  const app = await server(fake({ ask: async function* (a) { seen.push(a.history); yield 'x'; } }));
+  const post = (history) => app.inject({ method: 'POST', url: '/api/assistant/ask', headers: auth, payload: { world: 'A', question: 'q', history } });
+  await post([{ question: 'who?', answer: 'Oleg', extra: 1 }, { question: 'no answer' }, null, 'x', { question: 5, answer: 'y' }, { question: 'blank', answer: ' ' }]);
+  await post('nonsense');
+  await post(undefined);
+  await post(Array.from({ length: 9 }, (_, i) => ({ question: 'q'.repeat(3000), answer: String(i).repeat(9000) })));
+  assert.deepEqual(seen.slice(0, 3), [[{ question: 'who?', answer: 'Oleg' }], [], []]);
+  assert.equal(seen[3].length, 6);
+  assert.ok(seen[3][5].answer.startsWith('8'));
+  assert.ok(seen[3].every((t) => t.question.length <= 2000 && t.answer.length <= 6000));
+});

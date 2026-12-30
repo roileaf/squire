@@ -1,0 +1,18 @@
+<div class="squire-body squire-bring-in">
+  <p class="hint">{{localize "SQUIRE.Assistant.BringIn.Hint"}}</p>
+  <div class="squire-bring-step">
+    <strong>{{localize "SQUIRE.Assistant.BringIn.Step1"}}</strong>
+    <button type="button" data-action="copyRequest"><i class="fa-solid fa-copy"></i> {{localize "SQUIRE.Assistant.BringIn.CopyRequest"}}</button>
+  </div>
+  <blockquote>{{localize "SQUIRE.Assistant.BringIn.Request"}}</blockquote>
+  <strong>{{localize "SQUIRE.Assistant.BringIn.Step2"}}</strong>
+  <textarea name="text" rows="10" dir="auto" required aria-label="{{localize "SQUIRE.Assistant.BringIn.Step2"}}"></textarea>
+  <label class="squire-bring-step">
+    <strong>{{localize "SQUIRE.Assistant.BringIn.Name"}}</strong>
+    <input type="text" name="name" dir="auto" maxlength="80" required placeholder="{{localize "SQUIRE.Assistant.BringIn.NamePlaceholder"}}">
+  </label>
+
+  <footer class="form-footer">
+    <button type="submit"><i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Save"}}</button>
+  </footer>
+</div>
