@@ -141,9 +141,9 @@ test('/roll opens a private form; pick kind and roll, Roll posts it publicly and
   assert.equal(form.flags, EPHEMERAL);
   assert.match(form.content, /Rolling as: Valeros/);
   const id = formId(form);
-  assert.equal(find(form, 'go').disabled, true);
   const g = sel(id, 'group', ['Skill'], A);
   await h.onSelect(g);
+  assert.equal(find(last(g), 'go').disabled, true, 'no roll picked yet');
   const k = sel(id, 'key', ['skill:athletics'], A);
   await h.onSelect(k);
   assert.match(last(k).content, /Roll: Athletics/);

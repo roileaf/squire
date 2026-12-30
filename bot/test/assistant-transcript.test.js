@@ -79,8 +79,15 @@ test('clear and opt-out removal reach the file at once', async () => {
   t.clear('w1');
   assert.equal(t.removeUser(U1), 1);
   // No flush: the debounce is a minute, so only an immediate write can have put this on disk.
-  await new Promise((r) => setTimeout(r, 100));
-  const saved = JSON.parse(await fs.readFile(fileOf(dir), 'utf8'));
+  // Wait for that write (slow when the whole suite runs), far short of the minute. Read only between
+  // writes: on Windows an open file can't be replaced, so reading during one could make the save fail.
+  let saved = null;
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+    if ((await fs.readdir(dir)).some((n) => n.endsWith('.tmp'))) continue;
+    saved = await fs.readFile(fileOf(dir), 'utf8').then(JSON.parse, () => null);
+    if (saved && !saved.w1 && saved.w2?.length === 1) break;
+  }
+  assert.ok(saved, 'the file was written');
   assert.deepEqual(Object.keys(saved), ['w2']);
   assert.deepEqual(saved.w2.map((l) => l.text), ['c']);
 });

@@ -142,6 +142,16 @@ function whoRollsPayload(id, actors) {
   return { content: lines.join('\n'), components: rows };
 }
 
+/** The "Kind of roll" entries, the one shown (Recent first, until another is picked), and its rolls. */
+export function shownRollChoices(draft, { rollables, recent = [] }) {
+  const r = rollables.find((x) => x.key === draft.key);
+  const recentRolls = recent.map((k) => rollables.find((x) => x.key === k)).filter(Boolean).slice(0, 5);
+  const groups = [...(recentRolls.length ? [RECENT] : []), ...groupsOf(rollables)].slice(0, 25);
+  const onRecent = recentRolls.length && (!r || recentRolls.includes(r));
+  const group = groups.includes(draft.group) ? draft.group : onRecent ? RECENT : r ? r.group ?? 'Other' : groups[0];
+  return { groups, group, inGroup: group === RECENT ? recentRolls : rollables.filter((x) => (x.group ?? 'Other') === group) };
+}
+
 /**
  * The /roll form. `data`: actorName, actors (GM's choices of who rolls: [{ value, label }]),
  * rollables (the roller's rolls), targets (for the picked roll: [{ value, label }]),
@@ -151,19 +161,15 @@ export function rollFormPayload(draft, { actorName = null, actors = [], rollable
   const id = `dr:f:${draft.id}`;
   if (draft.gm && !draft.actor) return whoRollsPayload(id, actors);
   const r = rollables.find((x) => x.key === draft.key);
-  const recentRolls = recent.map((k) => rollables.find((x) => x.key === k)).filter(Boolean).slice(0, 5);
   // A secret check (Sense Motive, Lie) is rolled secretly anyway: the toggle shows that and can't turn it off.
   const alwaysSecret = !!r && secretCheck(r.key);
   const lines = ['**🎲 Roll**', `Rolling as: ${actorName ?? '—'}`, `Roll: ${rollSummary(draft, r, targets, auto)}${draft.secret || alwaysSecret ? ' 🤫' : ''}`];
   const rows = [];
   if (!rollables.length) lines.push('No rolls are synced for this character yet. The GM may need to open Foundry so it can sync.');
   else {
-    const groups = [...(recentRolls.length ? [RECENT] : []), ...groupsOf(rollables)].slice(0, 25);
-    const onRecent = recentRolls.length && (!r || recentRolls.includes(r));
-    const group = groups.includes(draft.group) ? draft.group : onRecent ? RECENT : r ? r.group ?? 'Other' : groups[0];
+    const { groups, group, inGroup } = shownRollChoices(draft, { rollables, recent });
     const groupLabel = (g) => (g === RECENT ? '⭐ Recent (your last rolls)' : g);
     rows.push(row(select(`${id}:group`, 'Kind of roll', groups.map((g) => choice(groupLabel(g), g, group)))));
-    const inGroup = group === RECENT ? recentRolls : rollables.filter((x) => (x.group ?? 'Other') === group);
     if (inGroup.length > 25) lines.push(`Only the first 25 ${group} rolls fit in the list.`);
     const keyLabel = (x) => (group === RECENT && (x.group ?? 'Other') !== x.label ? `${x.label} (${x.group ?? 'Other'})` : x.label);
     rows.push(row(select(`${id}:key`, `${group === RECENT ? 'Recent' : group}: pick a roll`, inGroup.slice(0, 25).map((x) => choice(keyLabel(x), x.key, draft.key)))));

@@ -67,6 +67,13 @@ export function groupsOf(rollables) {
   return groups;
 }
 
+/** The category the form shows, and its rolls. */
+export function shownRolls(draft, rollables) {
+  const groups = groupsOf(rollables).slice(0, 25);
+  const group = groups.includes(draft.group) ? draft.group : groups[0];
+  return { groups, group, inGroup: rollables.filter((r) => (r.group ?? 'Other') === group) };
+}
+
 /**
  * The form message. `players`: [{ discordId, name }] linked PCs; `rollables`: the picked player's rolls
  * (or every PC's, for everyone); `targets`: the scene's creatures.
@@ -117,10 +124,8 @@ export function formPayload(draft, { players, rollables, targets }) {
     ),
   ];
   if (draft.playerId && rollables.length) {
-    const groups = groupsOf(rollables).slice(0, 25);
-    const group = groups.includes(draft.group) ? draft.group : groups[0];
+    const { groups, group, inGroup } = shownRolls(draft, rollables);
     rows.push(row(select(`${id}:group`, 'Kind of roll', groups.map((g) => ({ label: cut(g), value: g, ...(g === group ? { default: true } : {}) })))));
-    const inGroup = rollables.filter((r) => (r.group ?? 'Other') === group);
     if (inGroup.length > 25) lines.push(`Only the first 25 ${group} rolls fit in the list.`);
     const options = inGroup
       .slice(0, 25)

@@ -7,9 +7,9 @@ import { autoMode } from './advantage.js';
 import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
 import { createMapHandlers } from './map-handlers.js';
-import { newDraft, formPayload, pickRolls, dcModal, readDcs, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
+import { newDraft, formPayload, shownRolls, pickRolls, dcModal, readDcs, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
 import { searchEntries, resultsPayload, searchModal, entryEmbed, SEARCH_MENU, SHARE_BUTTON } from './search.js';
-import { diceModal, targetModal, heroModal, modalValue, newRollDraft, rollFormPayload, rollMoreModal, readModifier, rollValues, targetable, newKingdomDraft, kingdomHubPayload, kingdomCheckPayload, kingdomMoreModal, kingdomValues } from './command-forms.js';
+import { diceModal, targetModal, heroModal, modalValue, newRollDraft, shownRollChoices, rollFormPayload, rollMoreModal, readModifier, rollValues, targetable, newKingdomDraft, kingdomHubPayload, kingdomCheckPayload, kingdomMoreModal, kingdomValues } from './command-forms.js';
 
 export const EPHEMERAL = 64; // MessageFlags.Ephemeral
 
@@ -561,9 +561,45 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     // Only one player listed: nothing to choose, so they're picked already (the GM can still change it).
     const shown = playersShown(draft, formData(draft).players);
     if (shown.length === 1) draft.playerId = shown[0].discordId;
+    pickOnlyRoll(draft, { opened: true });
     drafts.set(draft.id, draft);
     if (drafts.size > 50) drafts.delete(drafts.keys().next().value);
     await i.reply({ ...renderForm(draft), flags: EPHEMERAL });
+  }
+
+  /** Set the form's rolls, remembering each one's label, category and what the GM sets for it. */
+  function setRolls(draft, rollables, keys) {
+    for (const k of keys) {
+      const r = rollables.find((x) => x.key === k);
+      draft.labels[k] ??= r?.label ?? k;
+      (draft.groups ??= {})[k] ??= r?.group;
+      draft.measures ??= {};
+      if (!(k in draft.measures)) draft.measures[k] = measureOf(r);
+    }
+    draft.keys = keys;
+  }
+
+  /**
+   * The category shown has one roll: nothing to choose, so it's picked (unless the request is full).
+   * `opened`: the GM didn't choose this category, the form opened on it. That pick is only a
+   * suggestion (draft.suggested): it goes away when they choose another category.
+   */
+  function pickOnlyRoll(draft, { opened = false } = {}) {
+    const { rollables } = formData(draft);
+    const { inGroup } = shownRolls(draft, rollables);
+    if (inGroup.length !== 1 || (opened && draft.keys.length)) return;
+    const [{ key }] = inGroup;
+    if (draft.keys.includes(key)) return;
+    const { keys, error } = pickRolls(draft, rollables, [key]);
+    if (error) return;
+    setRolls(draft, rollables, keys);
+    if (opened) draft.suggested = key;
+  }
+
+  /** Take back a roll the form picked by itself when it opened. */
+  function dropSuggested(draft) {
+    draft.keys = draft.keys.filter((k) => k !== draft.suggested);
+    draft.suggested = null;
   }
 
   async function onFormSelect(i, id, field) {
@@ -573,22 +609,21 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       draft.showAll = value === '+all';
     } else if (field === 'player') {
       draft.playerId = value ?? null;
+      dropSuggested(draft);
       // Keep only the rolls this player has.
       const { rollables } = formData(draft);
       draft.keys = draft.keys.filter((k) => rollables.some((r) => r.key === k));
+      pickOnlyRoll(draft, { opened: true });
     } else if (field === 'group') {
+      dropSuggested(draft);
       draft.group = value;
+      pickOnlyRoll(draft);
     } else if (field === 'rolls') {
       const { rollables } = formData(draft);
       const { keys, error } = pickRolls(draft, rollables, i.values ?? []);
       if (error) throw new UserError(error);
-      for (const k of keys) {
-        draft.labels[k] ??= rollables.find((r) => r.key === k)?.label ?? k;
-        (draft.groups ??= {})[k] ??= rollables.find((r) => r.key === k)?.group;
-        draft.measures ??= {};
-        if (!(k in draft.measures)) draft.measures[k] = measureOf(rollables.find((r) => r.key === k));
-      }
-      draft.keys = keys;
+      setRolls(draft, rollables, keys);
+      draft.suggested = null;
     } else if (field === 'target') {
       draft.targetTokenId = value && value !== '-' ? value : null;
     }
@@ -642,6 +677,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     if (error) throw new UserError(error);
     // Keep DCs typed for rolls the target covers now (they come back if the target is cleared).
     draft.dcs = { ...Object.fromEntries(Object.entries(draft.dcs).filter(([k]) => coveredByTarget(draft, kindOf)(k))), ...dcs };
+    if (draft.suggested in dcs) draft.suggested = null; // the GM set its DC: they want it
     await i.update(renderForm(draft));
   }
 
@@ -898,11 +934,24 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     return { actorName: actor?.name ?? null, actors, rollables, targets, recent: actor ? recentKeys(draft, actor) : [], auto };
   }
 
+  /** The /roll form's category has one roll: it's picked. draft.autoKey marks it as the form's pick, not the user's. */
+  function pickOnlyRollChoice(draft) {
+    const { inGroup } = shownRollChoices(draft, rollFormData(draft));
+    if (inGroup.length !== 1 || inGroup[0].key === draft.key) return;
+    pickRollKey(draft, inGroup[0].key);
+    draft.autoKey = draft.key;
+  }
+
+  function pickRollKey(draft, key) {
+    Object.assign(draft, { key, autoKey: null, mode: null, modePicked: false, variant: 0, target: null });
+  }
+
   async function openRollForm(i) {
     const worldId = worldFor(i);
     const gm = isGm(i.user.id, worldId);
     if (!gm) actorFor(i, worldId, { allowPc: false }); // not linked: say so now
     const draft = addForm(newRollDraft({ id: nextFormId++, userId: i.user.id, worldId, gm, actor: gm ? null : 'me' }));
+    pickOnlyRollChoice(draft);
     await i.reply({ ...rollFormPayload(draft, rollFormData(draft)), flags: EPHEMERAL });
   }
 
@@ -926,11 +975,14 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       if (field === 'actor' || field === 'creature') {
         draft.actor = value;
         Object.assign(draft, { group: null, key: null, mode: null, modePicked: false, variant: 0, target: null, secret: String(value).startsWith('npc:') });
+        pickOnlyRollChoice(draft);
       } else if (field === 'group') {
+        // A roll the form picked goes away with its category; one the user picked stays.
+        if (draft.autoKey && draft.autoKey === draft.key) pickRollKey(draft, null);
         draft.group = value;
+        pickOnlyRollChoice(draft);
       } else if (field === 'key') {
-        draft.key = value;
-        Object.assign(draft, { mode: null, modePicked: false, variant: 0, target: null });
+        pickRollKey(draft, value);
       } else if (field === 'opts') {
         const mode = values.filter((v) => v.startsWith('mode:'));
         const variant = values.filter((v) => v.startsWith('variant:'));
