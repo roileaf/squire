@@ -689,7 +689,31 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.squire-assistant .squire-label { font-weight: 700; }
+.squire-assistant :is(.squire-label, .squire-strong) { font-weight: 700; }
+.squire-assistant .squire-table {
+  margin: 0 0 0.6rem;
+  border-collapse: collapse;
+  background: none;
+}
+.squire-assistant .squire-table :is(th, td) {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--sq-line);
+  text-align: start;
+  vertical-align: top;
+}
+/* a passage written for the players, apart from the notes for the GM */
+.squire-assistant blockquote.squire-passage {
+  margin: 0 0 0.6rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-inline-start: 3px solid var(--sq-line);
+  font-style: normal;
+}
+.squire-assistant .squire-answer .squire-passage p.squire-say {
+  padding: 0;
+  border: 0;
+  background: none;
+}
 /* names in the answer that link to an actor or journal (Foundry content links) */
 .squire-assistant .squire-answer a.squire-link {
   padding: 0 0.25em;

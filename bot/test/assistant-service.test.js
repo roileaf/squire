@@ -84,7 +84,7 @@ function setup({ entersState, members, summarizer, fastLlm, provider = 'fake', t
     llm,
     transcript,
     optOut,
-    models: { fast: 'haiku', deep: 'sonnet' },
+    models: { fast: 'haiku', deep: 'sonnet', chat: 'opus' },
     summarizer,
     fastLlm,
     conversations,
@@ -912,10 +912,14 @@ test('a connected conversation is continued and saved on the main model, quick b
   const ask = (extra) => collect(assistant.ask({ world: 'w1', quick: 'next', conversation: 'good', onPrompt: (n, by) => seen.push([n, by.model, by.local, by.saved]), ...extra }));
   assert.equal(await ask(), 'one two');
   assert.deepEqual(prompts[0].resume, { id: 'good', cwd: '/k', root: '/k', save: true });
-  assert.equal(prompts[0].model, 'haiku');
+  // One step above the usual models: smaller ones don't keep up the conversation's own way of answering.
+  assert.equal(prompts[0].model, 'sonnet');
+  await ask({ depth: 'deep' });
+  assert.equal(prompts.pop().model, 'opus');
+  seen.pop();
   assert.match(prompts[0].system, /CLAUDE\.md/);
   prompts[0].onUsage(90000);
-  assert.deepEqual(seen.at(-1), [90000, 'haiku', false, true]);
+  assert.deepEqual(seen.at(-1), [90000, 'sonnet', false, true]);
   // Open in Claude Desktop, or another answer still being written: two writers would garble it, so answer from a copy.
   open = true;
   await ask();

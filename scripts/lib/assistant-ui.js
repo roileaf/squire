@@ -90,6 +90,14 @@ export function textDir(text) {
   return m && /[֐-ࣿ]/.test(m[0]) ? 'rtl' : 'ltr';
 }
 
+/** Direction of one line: by most of its letters, so a Hebrew line that opens with "DC 20" stays right to left. */
+export function lineDir(text) {
+  const s = String(text ?? '');
+  const rtl = (s.match(/[֐-ࣿ]/g) ?? []).length;
+  if (!rtl) return 'auto';
+  return rtl >= (s.match(/[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]/g) ?? []).length ? 'rtl' : 'ltr';
+}
+
 const HEADING_MAX = 100;
 // Branch headings open with a condition ("If they press:"); narration before speech ("He adds quietly:") does not.
 const CONDITION_RE = /^(?:if|when|once|should|אם|כאשר|כש|במקרה)/i;
@@ -98,11 +106,21 @@ const LABEL_RE = /^([^:"“”״„()]{1,40}):\s+/;
 const QUOTE_OPEN = '"“„״';
 const QUOTE_CLOSE = '"”״“';
 
-/** Splits one line into label / stage direction / speech / text parts. */
+/** Splits one line into label / bold / stage direction / speech / text parts. */
 function lineParts(line) {
-  let rest = line.replace(/\*\*/g, '').trim();
   const parts = [];
-  const label = LABEL_RE.exec(rest);
+  // Odd pieces are the bold ones.
+  line.trim().split(/\*\*(\S(?:[^*]*\S)?)\*\*/).forEach((piece, i) => {
+    if (i % 2) parts.push({ kind: i === 1 && !parts.length && /[:：]$/.test(piece) ? 'label' : 'strong', text: piece });
+    else if (piece) parts.push(...plainParts(piece.replace(/\*\*/g, ''), i === 0));
+  });
+  return parts;
+}
+
+function plainParts(line, first) {
+  let rest = line;
+  const parts = [];
+  const label = first ? LABEL_RE.exec(rest) : null;
   if (label && label[1].trim().split(/\s+/).length <= 5) {
     parts.push({ kind: 'label', text: `${label[1].trim()}:` });
     rest = ` ${rest.slice(label[0].length)}`;
@@ -139,10 +157,21 @@ function lineParts(line) {
 export function answerBlocks(text) {
   const blocks = [];
   let list = null;
-  for (const raw of trimOpenLink(text).split(/\r?\n/)) {
-    if (!raw.trim()) { list = null; continue; }
+  let table = null;
+  for (const source of trimOpenLink(text).split(/\r?\n/)) {
+    // "> " marks a passage for the players, "---" only separates.
+    const quote = /^\s*>/.test(source) ? { quote: true } : {};
+    const raw = source.replace(/^\s*>\s?/, '');
+    if (!raw.trim() || /^\s*-{3,}\s*$/.test(raw)) { list = null; continue; }
+    if (list && !!list.quote !== !!quote.quote) list = null;
+    if (/^\s*\|.*\|\s*$/.test(raw)) {
+      list = null;
+      if (!table || blocks.at(-1) !== table) { table = { type: 'table', rows: [], ...quote }; blocks.push(table); }
+      if (!/^[\s|:-]+$/.test(raw)) table.rows.push(raw.trim().slice(1, -1).split('|').map((c) => linkParts(lineParts(c))));
+      continue;
+    }
     if (LIST_RE.test(raw)) {
-      if (!list) { list = { type: 'list', items: [] }; blocks.push(list); }
+      if (!list) { list = { type: 'list', items: [], ...quote }; blocks.push(list); }
       list.items.push(linkParts(lineParts(raw.replace(LIST_RE, ''))));
       continue;
     }
@@ -150,10 +179,10 @@ export function answerBlocks(text) {
     const line = plainAnswer(raw).trim().replace(/\*\*/g, '');
     // A short line ending with a colon is a branch heading ("If they press:"), unless it is speech.
     if (line.length <= HEADING_MAX && /[:：]$/.test(line) && CONDITION_RE.test(line) && !/["“״]/.test(line)) {
-      blocks.push({ type: 'h', text: line.replace(/\s*[:：]$/, '') });
+      blocks.push({ type: 'h', text: line.replace(/\s*[:：]$/, ''), ...quote });
       continue;
     }
-    blocks.push({ type: 'p', parts: linkParts(lineParts(raw)) });
+    blocks.push({ type: 'p', parts: linkParts(lineParts(raw)), ...quote });
   }
   return blocks;
 }

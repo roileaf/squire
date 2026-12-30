@@ -39,7 +39,7 @@ export async function createAssistantRuntime({ env, client, dataDir }) {
     // Saved in the bot's data dir so a restart or a failed summary loses nothing (see transcript.js).
     transcript: await openTranscript({ dataDir }),
     optOut: await createOptOutStore(dataDir),
-    models: { fast: cfg.llm.fast, deep: cfg.llm.deep },
+    models: { fast: cfg.llm.fast, deep: cfg.llm.deep, chat: cfg.llm.chat },
     fastLlm: cfg.fast ? { llm: createLlm(cfg.fast.llm), model: cfg.fast.model } : undefined,
     conversations: cfg.claudeFolders.length ? createConversations({ folders: cfg.claudeFolders, claude: (args, options) => runClaude(cfg.llm, args, options) }) : undefined,
     summarizer: cfg.summary ? { llm: createLlm(cfg.summary.llm), model: cfg.summary.model, chunkChars: cfg.summary.chunkChars } : undefined,

@@ -358,7 +358,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     const useDeep = deep || quick === 'npc';
     // An optional Fast-tier provider (e.g. a local model) takes quick buttons and Fast questions.
     // A Claude conversation can only be continued by Claude.
-    const route = !useDeep && fastLlm && local && !conversation ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
+    // There each depth is one model up: haiku and sonnet don't keep up the conversation's own way of answering.
+    const route = place
+      ? { llm, model: useDeep ? models.chat ?? models.deep : models.deep }
+      : !useDeep && fastLlm && local ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
     const prompt = buildPrompt({
       question,
       quick,

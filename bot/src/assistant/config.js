@@ -69,6 +69,8 @@ export function loadAssistantConfig(env = process.env) {
     ...connection(p, env, { urlValue: env.ASSISTANT_LLM_URL, urlName: 'ASSISTANT_LLM_URL', key: env.ASSISTANT_LLM_KEY }),
     fast: model(p, env.ASSISTANT_MODEL_FAST, 'fast'),
     deep: model(p, env.ASSISTANT_MODEL_DEEP, 'deep'),
+    // Deep questions in a Claude conversation (claude-code only).
+    ...(p === 'claude-code' ? { chat: String(env.ASSISTANT_MODEL_CHAT || '').trim() || 'opus' } : {}),
   };
 
   /** An optional second provider for one job (ASSISTANT_<NAME>_LLM / _MODEL / _URL / _KEY), or null. */

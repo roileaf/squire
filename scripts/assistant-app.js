@@ -6,7 +6,7 @@ import { conversationText, followUpQuery, historyFor, historyTokens } from './li
 import { conversationOptions, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -26,7 +26,7 @@ const ANSWER_LANGUAGES = [
   ['Polish', 'Polski (Polish)'],
 ];
 const POLL_MS = 2000;
-const PART_CLASS = { label: 'squire-label', stage: 'squire-stage', speech: 'squire-speech' };
+const PART_CLASS = { label: 'squire-label', stage: 'squire-stage', speech: 'squire-speech', strong: 'squire-strong' };
 
 const LINK_ICON = { actor: 'fa-user', journal: 'fa-book-open', page: 'fa-file-lines' };
 
@@ -51,7 +51,7 @@ function contentLink(doc, text) {
 function paintAnswer(el, text, links = null) {
   const line = (tag, parts) => {
     const node = document.createElement(tag);
-    node.dir = 'auto';
+    node.dir = lineDir(parts.map((p) => p.text).join(''));
     for (const p of parts) {
       const span = document.createElement('span');
       if (PART_CLASS[p.kind]) span.className = PART_CLASS[p.kind];
@@ -63,7 +63,7 @@ function paintAnswer(el, text, links = null) {
     if (parts.some((p) => p.kind === 'speech')) node.classList.add('squire-say');
     return node;
   };
-  const nodes = answerBlocks(text).map((b) => {
+  const draw = (b) => {
     if (b.type === 'p') return line('p', b.parts);
     if (b.type === 'h') {
       const h = document.createElement('h4');
@@ -72,12 +72,36 @@ function paintAnswer(el, text, links = null) {
       h.textContent = b.text;
       return h;
     }
+    if (b.type === 'table') {
+      const table = document.createElement('table');
+      table.className = 'squire-table';
+      table.dir = lineDir(b.rows.flat(2).map((p) => p.text).join(' ')).replace('auto', 'ltr');
+      for (const [i, cells] of b.rows.entries()) {
+        const tr = document.createElement('tr');
+        tr.append(...cells.map((parts) => line(i ? 'td' : 'th', parts)));
+        table.append(tr);
+      }
+      return table;
+    }
     const ul = document.createElement('ul');
-    // dir="auto" on the list would skip its items (they carry their own dir), so take the first item's direction
-    ul.dir = textDir(b.items[0]?.map((p) => p.text).join('') ?? '');
+    // dir="auto" on the list would skip its items (they carry their own dir), so take the direction of most of its text
+    ul.dir = lineDir(b.items.flat().map((p) => p.text).join(' ')).replace('auto', 'ltr');
     ul.append(...b.items.map((parts) => line('li', parts)));
     return ul;
-  });
+  };
+  const nodes = [];
+  let quote = null;
+  for (const b of answerBlocks(text)) {
+    if (!b.quote) quote = null;
+    else if (!quote) {
+      quote = document.createElement('blockquote');
+      quote.className = 'squire-passage';
+      quote.dir = textDir(text);
+      nodes.push(quote);
+    }
+    if (quote) quote.append(draw(b));
+    else nodes.push(draw(b));
+  }
   el.replaceChildren(...nodes);
 }
 
@@ -209,7 +233,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #follow = true;
   #streaming = false;
   #controller = null;
-  #depth = 'fast';
+  /** Deep to start with in a Claude conversation: the stronger model keeps its way of writing. */
+  #depth = connected() ? 'deep' : 'fast';
   #summaryDraft = null;
   #busy = false;
   #summarising = false;
@@ -692,6 +717,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async #connect(conversation) {
     await setSetting('assistantConversation', conversation ?? {});
+    if (conversation) this.#depth = 'deep';
     if (this.rendered) this.render({ parts: ['main'] });
   }
 

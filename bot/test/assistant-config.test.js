@@ -145,3 +145,8 @@ test('assistant config: the folders whose Claude conversations Foundry may conti
   // Only Claude Code can resume its conversations.
   assert.deepEqual(at(a, { ASSISTANT_LLM: 'anthropic', ANTHROPIC_API_KEY: 'k' }), []);
 });
+
+test('assistant config: Deep in a Claude conversation uses opus unless set', () => {
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on' }).llm.chat, 'opus');
+  assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_MODEL_CHAT: 'sonnet' }).llm.chat, 'sonnet');
+});
