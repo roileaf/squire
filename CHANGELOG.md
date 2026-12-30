@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.16
+
+Update the Foundry module. The bot is unchanged.
+
+- **Live assistant: the window scrolls down with the answer** as it is written. Scroll up to stop and read; go back to the bottom to follow it again.
+
 ## 1.1.15
 
 Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
