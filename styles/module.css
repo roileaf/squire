@@ -807,7 +807,19 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-lang { margin-bottom: 0.3rem; }
 
 /* the Claude conversation being continued */
-.squire-assistant .squire-connected { padding: 0.4rem 0.5rem 0; }
+.squire-assistant .squire-connected {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem 0;
+}
+.squire-assistant .squire-connected span { flex: none; }
+.squire-assistant .squire-connected select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.squire-assistant .squire-connected.active select { border-color: var(--sq-accent, currentColor); }
 
 /* pinned context */
 .squire-assistant .squire-pins {

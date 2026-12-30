@@ -903,21 +903,39 @@ test('ask puts the conversation so far in the prompt', async () => {
   assert.match(prompts[0].volatile, /You: A trapper\./);
 });
 
-test('a connected conversation is resumed on the main model, quick buttons and local settings included', async () => {
+test('a connected conversation is continued and saved on the main model, quick buttons and local settings included', async () => {
   const local = { model: 'gemma', llm: { provider: 'openai', async *ask() { yield 'local'; } } };
-  const { assistant, prompts } = setup({ fastLlm: local, conversations: { has: async (id) => id === 'good', list: async () => [{ id: 'good' }], preview: async () => [] } });
+  const place = { id: 'good', cwd: '/k', root: '/k', files: ['CLAUDE.md'] };
+  let open = false;
+  const { assistant, prompts, gate } = setup({ fastLlm: local, conversations: { get: async (id) => (id === 'good' ? place : null), isOpen: async () => open, list: async () => [{ id: 'good' }], preview: async () => [] } });
   const seen = [];
-  const out = await collect(assistant.ask({ world: 'w1', quick: 'next', conversation: 'good', onPrompt: (n, by) => seen.push([n, by.model, by.local]) }));
-  assert.equal(out, 'one two');
-  assert.equal(prompts[0].resume, 'good');
+  const ask = (extra) => collect(assistant.ask({ world: 'w1', quick: 'next', conversation: 'good', onPrompt: (n, by) => seen.push([n, by.model, by.local, by.saved]), ...extra }));
+  assert.equal(await ask(), 'one two');
+  assert.deepEqual(prompts[0].resume, { id: 'good', cwd: '/k', root: '/k', save: true });
   assert.equal(prompts[0].model, 'haiku');
-  assert.match(prompts[0].volatile, /earlier messages/i);
+  assert.match(prompts[0].system, /CLAUDE\.md/);
   prompts[0].onUsage(90000);
-  assert.deepEqual(seen.at(-1), [90000, 'haiku', false]);
-  await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'bad' })), (e) => e.status === 404);
-  assert.equal(prompts.length, 1);
+  assert.deepEqual(seen.at(-1), [90000, 'haiku', false, true]);
+  // Open in Claude Desktop, or another answer still being written: two writers would garble it, so answer from a copy.
+  open = true;
+  await ask();
+  assert.equal(prompts[1].resume.save, false);
+  assert.equal(seen.at(-1)[3], false);
+  open = false;
+  let release;
+  gate.wait = new Promise((r) => { release = r; });
+  const both = [ask(), ask()];
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  await Promise.all(both);
+  // Which of the two starts first doesn't matter; exactly one may write.
+  assert.deepEqual(prompts.slice(2).map((p) => p.resume.save).sort(), [false, true]);
+  await ask();
+  assert.equal(prompts.at(-1).resume.save, true);
+
+  await assert.rejects(ask({ conversation: 'bad' }), (e) => e.status === 404);
   await collect(assistant.ask({ world: 'w1', question: 'q', local: false }));
-  assert.equal(prompts[1].resume, undefined);
+  assert.equal(prompts.at(-1).resume, undefined);
   assert.deepEqual(await assistant.conversations(), { configured: true, conversations: [{ id: 'good' }] });
 });
 
@@ -925,6 +943,7 @@ test('without chosen folders no conversation can be listed, previewed or continu
   const { assistant, prompts } = setup();
   assert.deepEqual(await assistant.conversations(), { configured: false, conversations: [] });
   await assert.rejects(assistant.conversationPreview('x'), (e) => e.status === 404);
+  await assert.rejects(assistant.importChat({ name: 'n', text: 't' }), (e) => e.status === 404);
   await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'x' })), (e) => e.status === 404);
   assert.equal(prompts.length, 0);
 });

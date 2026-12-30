@@ -3,6 +3,7 @@ import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, isChats, linkTargets, pinOf } from './assistant-gather.js';
 import { BringInApp } from './bring-in-app.js';
 import { conversationText, followUpQuery, historyFor, historyTokens } from './lib/assistant-chat.js';
+import { conversationOptions, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
@@ -184,7 +185,6 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       approveSummary: AssistantApp.#onApproveSummary,
       savePacks: AssistantApp.#onSavePacks,
       unpin: AssistantApp.#onUnpin,
-      disconnect: AssistantApp.#onDisconnect,
       pinSelected: AssistantApp.#onPinSelected,
     },
   };
@@ -216,6 +216,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #usage = { sent: 0, received: 0, session: 0 };
   #linesFollow = true;
   #linesScroll = 0;
+  /** The bot's Claude conversations, for the picker. */
+  #conversations = [];
+  /** The conversation the GM was told is open elsewhere, so nothing is saved in it. */
+  #unsaved = null;
 
   async _prepareContext() {
     const status = this.#status;
@@ -246,7 +250,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
       packs,
-      connected: connected(),
+      conversations: conversationOptions(this.#conversations, connected()),
+      connected: !!connected(),
       pins: getSetting('assistantPinned') ?? [],
       languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
       local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${{ summary: 'Summary', fast: 'Fast', typed: 'Typed' }[o.key]}` })),
@@ -265,6 +270,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!this.element.contains(e.relatedTarget)) this.element.classList.remove('squire-dragover');
     });
     this.element.addEventListener('drop', (e) => this.#onDrop(e));
+    this.#loadConversations();
     this.#refresh();
     this.#timer = setInterval(() => this.#refresh(), POLL_MS);
   }
@@ -301,6 +307,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       });
       main?.querySelector('textarea[name="summary"]')?.addEventListener('input', (e) => {
         this.#summaryDraft = e.target.value;
+      });
+      main?.querySelector('select[name="conversation"]')?.addEventListener('change', (e) => {
+        const { value, selectedOptions } = e.target;
+        this.#connect(value ? { id: value, title: selectedOptions[0].textContent.trim() } : null);
       });
       main?.querySelector('select[name="language"]')?.addEventListener('change', (e) => setSetting('assistantLanguage', e.target.value));
       // "Use local model" ticks save straight away; the next ask or summary follows them.
@@ -451,7 +461,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const before = turns;
     const conversation = connected()?.id;
     const earlier = quick ? [] : before;
-    const history = historyFor(earlier);
+    const history = historyFor(turnsToSend(earlier, conversation));
     const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [] };
     turns = [...earlier, turn];
     const typed = this.#question;
@@ -485,6 +495,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
             const model = res.headers?.get?.('x-squire-model');
             turn.answeredBy = model ? { model, local: res.headers.get('x-squire-local') === '1' } : null;
             this.#paintModel();
+            this.#noteSaved(turn, conversation, res.headers?.get?.('x-squire-saved'));
           },
           onChunk: (text) => {
             turn.answer += text;
@@ -519,6 +530,17 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
         this.#usage = { sent, received, session: this.#usage.session + sent + received };
         this.#paintUsage();
       }
+    }
+  }
+
+  /** Remembers that a question went into its Claude conversation, or says once that it couldn't. */
+  #noteSaved(turn, conversation, saved) {
+    if (saved === '1') {
+      turn.savedIn = conversation;
+      this.#unsaved = null;
+    } else if (saved === '0' && this.#unsaved !== conversation) {
+      this.#unsaved = conversation;
+      ui.notifications.warn(t('BringIn.NotSaved'));
     }
   }
 
@@ -662,7 +684,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     // Already open (perhaps with text pasted): show that one.
     const open = foundry.applications.instances.get(BringInApp.DEFAULT_OPTIONS.id);
     if (open) return open.bringToFront();
-    new BringInApp({ onDone: (pin) => this.#addPins([pin]), onConnect: (c) => this.#connect(c) }).render({ force: true });
+    new BringInApp({ onDone: (pin) => this.#addPins([pin]), onConnect: async (c) => {
+      await this.#connect(c);
+      this.#loadConversations();
+    } }).render({ force: true });
   }
 
   async #connect(conversation) {
@@ -670,8 +695,19 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.rendered) this.render({ parts: ['main'] });
   }
 
-  static async #onDisconnect() {
-    await this.#connect(null);
+  /** Fills the picker; without it (an older bot, or not set up) the assistant works as before. */
+  async #loadConversations() {
+    try {
+      this.#conversations = (await botRequest('GET', '/api/assistant/conversations')).conversations ?? [];
+    } catch {
+      return;
+    }
+    const picker = this.parts.main?.querySelector('select[name="conversation"]');
+    // A redraw would lose the GM's place while typing; the picker alone is enough when it is there.
+    if (!this.rendered) return;
+    if (!picker) return this.#conversations.length ? this.render({ parts: ['main'] }) : undefined;
+    const none = picker.options[0];
+    picker.replaceChildren(none, ...conversationOptions(this.#conversations, connected()).map((c) => new Option(c.title, c.id, c.selected, c.selected)));
   }
 
   static async #onEndSession() {

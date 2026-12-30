@@ -91,7 +91,14 @@ const conversation = (history) =>
     : '';
 const FOLLOW_UP_NOTE = '(This is a follow-up: take what "he", "that" or "more" refers to from the conversation so far, build on your last answer without repeating it, and answer about that rather than the latest table talk unless the GM asks about the scene.)';
 
-const RESUMED_NOTE = "(The game is on now. The earlier messages are the GM's own conversation with Claude about this campaign: use what was settled there as the campaign's facts, plans and style, and tell what was only an idea apart from what was decided. Do not carry on with its unfinished tasks. You have no files or tools here: just answer the GM's request below from what you know and what follows.)";
+/** For a question asked in the GM's own Claude conversation, which runs in the campaign folder. */
+const resumedNote = ({ root, files }) => [
+  "The game is on now. The earlier messages are the GM's own conversation with Claude about this campaign: use what was settled there as the campaign's facts, plans and style, and tell what was only an idea apart from what was decided. Do not carry on with its unfinished tasks; answer the GM's new message.",
+  "The project instructions (CLAUDE.md) and the way that conversation is written decide the style and layout of the answer, before the style rules above. Still no Markdown symbols; a short list with - is fine where the conversation uses them.",
+  files.length
+    ? `The campaign folder is ${root}. When the answer depends on something you don't know from the conversation, look it up there first with Grep or Read, without mentioning it. You can't open anything outside it. Its files:\n${files.map((f) => `- ${f}`).join('\n')}`
+    : 'There are no files to look things up in; answer from what you know and what follows.',
+].join('\n\n');
 
 const render = (sections) => sections.map((s) => `## ${s.title}\n${wrap(s.text)}`).join('\n\n');
 
@@ -189,7 +196,7 @@ function compactPrompt({ question, quick, target, sections, world, transcript, n
   };
 }
 
-export function buildPrompt({ question, quick, target, context, transcript, now, language, history, resumed = false, compact = false } = {}) {
+export function buildPrompt({ question, quick, target, context, transcript, now, language, history, resumed = null, compact = false } = {}) {
   const sections = Array.isArray(context?.sections) ? context.sections : [];
   const world = context?.world;
   if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now, language, history });
@@ -205,10 +212,10 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
   if (quick && QUICK[quick]) {
     const base = QUICK[quick].replace('{target}', String(target || '').trim() || DEFAULT_TARGET);
     request = request ? `${base}\n\nExtra detail: ${request}` : base;
-    request = `${request}\n\n${PRESET_NOTE}`;
+    if (!resumed) request = `${request}\n\n${PRESET_NOTE}`;
   }
 
-  const volatileParts = resumed ? [RESUMED_NOTE] : [];
+  const volatileParts = [];
   const volatileBody = render(sections.filter((s) => !s.stable && !s.story));
   if (volatileBody) volatileParts.push(volatileBody);
   volatileParts.push(
@@ -219,10 +226,15 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
   );
   const talk = conversation(history);
   if (talk) volatileParts.push(talk);
-  volatileParts.push(`## GM's request\n${request}${talk ? `\n\n${FOLLOW_UP_NOTE}` : ''}`);
+  if (!resumed) volatileParts.push(`## GM's request\n${request}${talk ? `\n\n${FOLLOW_UP_NOTE}` : ''}`);
+  else if (quick && QUICK[quick]) volatileParts.push(PRESET_NOTE);
   const lang = answerLanguage({ language, question, transcript, now });
   if (lang) volatileParts.push(`Write your entire answer in ${lang}, including every condition line, label and stage direction.`);
 
+  if (resumed) {
+    // Only the request becomes part of the conversation; the game around it is for this answer alone.
+    return { system: [SYSTEM_PROMPT, resumedNote(resumed), ...stableParts, story, ...volatileParts].filter(Boolean).join('\n\n'), stable: '', story: '', volatile: request };
+  }
   return { system: SYSTEM_PROMPT, stable: stableParts.join('\n\n'), story, volatile: volatileParts.join('\n\n') };
 }
 

@@ -10,6 +10,8 @@ const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applicat
 const MAX_SHOWN = 50;
 const PREVIEW_MESSAGES = 6;
 const PREVIEW_CHARS = 700;
+/** Longest chat the bot takes; the end of a longer one is sent. */
+const CHAT_CHARS = 2_900_000;
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.BringIn.${key}`);
 const format = (key, data) => game.i18n.format(`SQUIRE.Assistant.BringIn.${key}`, data);
@@ -60,6 +62,9 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #reading = false;
   #query = '';
   #chatPreview = null;
+  /** The chat being made into a conversation, and those already made. */
+  #starting = null;
+  #added = new Set();
 
   /** onDone gets a saved conversation as a pin; onConnect gets { id, title } of one to continue. */
   constructor({ onDone, onConnect, ...options } = {}) {
@@ -84,6 +89,8 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
           index: this.#chats.indexOf(c),
           title: c.name,
           date: day(c.at),
+          starting: this.#starting === c,
+          added: this.#added.has(c),
           preview: this.#chatPreview === c ? labelled(c.messages.slice(-PREVIEW_MESSAGES).map((m) => ({ ...m, text: m.text.slice(0, PREVIEW_CHARS) }))) : null,
         })),
         more: found.length > shown.length ? format('ChatMore', { shown: shown.length, total: found.length }) : '',
@@ -180,10 +187,33 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #onOpenChat(event, target) {
     const chat = this.#chats?.[Number(target.dataset.index)];
     if (!chat) return;
+    // As a conversation in the campaign folder when the bot can; otherwise as a journal page.
+    if (this.#code.configured) return this.#start(chat);
     const text = chatText(chat.messages);
     if (!(await this.#save(chat.name, text))) return;
     // Pinned text gets a share of the budget; a longer chat is searched for each question.
     if (estimateTokens(text) > (Number(getSetting('assistantBudget')) || 15000) * PINNED_SHARE) ui.notifications.warn(t('ChatLong'));
+  }
+
+  /** Makes the chat a Claude conversation on the bot's computer. Stays open: there may be one chat per player. */
+  async #start(chat) {
+    if (this.#saving) return;
+    this.#saving = true;
+    this.#starting = chat;
+    this.#show('chatList');
+    try {
+      const made = await botRequest('POST', '/api/assistant/conversations', { name: chat.name, text: chatText(chat.messages, CHAT_CHARS) });
+      await this.#onConnect?.(made);
+      ui.notifications.info(format('Added', { name: made.title }));
+      this.#added.add(chat);
+    } catch (err) {
+      ui.notifications.error(`Squire: ${err?.message ?? err}`);
+    } finally {
+      this.#saving = false;
+      this.#starting = null;
+      this.#show('chatList');
+    }
+    this.#loadCode();
   }
 
   static async #onCopyRequest() {

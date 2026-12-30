@@ -24,7 +24,7 @@ async function setup(t) {
     await fs.utimes(file, at, at);
     return file;
   };
-  return { campaign, projectsDir, save, conversations: createConversations({ folders: [campaign], projectsDir }) };
+  return { campaign, projectsDir, save, conversations: createConversations({ folders: [campaign], projectsDir, claude: async () => '[]' }) };
 }
 
 test('lists only conversations started in the chosen folders, newest first', async (t) => {
@@ -41,14 +41,17 @@ test('lists only conversations started in the chosen folders, newest first', asy
   assert.ok(!JSON.stringify(list).includes(campaign.slice(0, 5)), 'paths stay on the bot');
 });
 
-test('has and preview refuse anything outside the chosen folders', async (t) => {
+test('get and preview refuse anything outside the chosen folders', async (t) => {
   const { campaign, save, conversations } = await setup(t);
   await save(campaign, 1, [user(campaign, 'hi')], 1000);
   const other = path.join(path.dirname(campaign), 'work');
   await save(other, 2, [user(other, 'secret')], 1000);
-  assert.equal(await conversations.has(id(1)), true);
+  await fs.mkdir(path.join(campaign, 'chats'), { recursive: true });
+  await fs.mkdir(path.join(campaign, '.git'), { recursive: true });
+  for (const f of ['CLAUDE.md', 'chats/Dana.md', '.git/config', '.env']) await fs.writeFile(path.join(campaign, f), 'x');
+  assert.deepEqual(await conversations.get(id(1)), { id: id(1), cwd: campaign, root: campaign, files: ['chats/Dana.md', 'CLAUDE.md'] });
   for (const bad of [id(2), id(9), '../x', '', undefined]) {
-    assert.equal(await conversations.has(bad), false);
+    assert.equal(await conversations.get(bad), null);
     assert.equal(await conversations.preview(bad), null);
   }
 });
@@ -81,4 +84,55 @@ test('a very long conversation is read from its start and end only', async (t) =
 test('no Claude folder on this computer: an empty list', async () => {
   const c = createConversations({ folders: [path.resolve('/x')], projectsDir: path.resolve('/nowhere/at/all') });
   assert.deepEqual(await c.list(), []);
+});
+
+test('a conversation whose first message is a whole chat is still found', async (t) => {
+  const { campaign, save, conversations } = await setup(t);
+  const chat = 'א'.repeat(200_000);
+  await save(campaign, 1, [line({ type: 'queue-operation', content: chat }), JSON.stringify({ type: 'user', message: { role: 'user', content: chat }, cwd: campaign }), line({ type: 'custom-title', customTitle: 'Dana' })], 1000);
+  assert.equal((await conversations.list())[0]?.title, 'Dana');
+});
+
+test('knows which conversations are open in Claude right now', async () => {
+  const make = (claude) => createConversations({ folders: [path.resolve('/x')], projectsDir: path.resolve('/no'), claude });
+  const c = make(async (args) => { assert.deepEqual(args, ['agents', '--json']); return JSON.stringify([{ sessionId: 'a' }]); });
+  assert.equal(await c.isOpen('a'), true);
+  assert.equal(await c.isOpen('b'), false);
+  // Can't tell: treat it as open, so nothing is written over it.
+  assert.equal(await make(async () => { throw new Error('old version'); }).isOpen('a'), true);
+});
+
+test('a chat becomes a file in the campaign folder and a conversation that has read it', async (t) => {
+  const { campaign, projectsDir } = await setup(t);
+  await fs.mkdir(campaign);
+  const calls = [];
+  const c = createConversations({ folders: [campaign], projectsDir, claude: async (args, opts) => { calls.push({ args, ...opts }); return 'Ready.'; } });
+  const made = await c.create({ name: 'Dana: the ford?', text: 'GM: hi\n\nClaude: hello' });
+  assert.equal(made.title, 'Dana: the ford?');
+  assert.equal(await fs.readFile(path.join(campaign, 'chats', 'Dana the ford.md'), 'utf8'), 'GM: hi\n\nClaude: hello\n');
+  const [{ args, cwd, input }] = calls;
+  assert.equal(args[args.indexOf('--session-id') + 1], made.id);
+  assert.equal(args[args.indexOf('--name') + 1], 'Dana: the ford?');
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(cwd, campaign);
+  assert.match(input, /Claude: hello/);
+  assert.doesNotMatch(input, /latest part/);
+
+  // The same name again never overwrites; a very long chat goes in by its end, with the file for the rest.
+  await c.create({ name: 'Dana: the ford?', text: `START${'x'.repeat(300_000)}END` });
+  assert.deepEqual((await fs.readdir(path.join(campaign, 'chats'))).sort(), ['Dana the ford (2).md', 'Dana the ford.md']);
+  assert.ok(calls[1].input.length < 110_000 && calls[1].input.includes('END') && !calls[1].input.includes('START'));
+  assert.match(calls[1].input, /latest part[\s\S]*Dana the ford \(2\)\.md/);
+});
+
+test('names stay inside the chats folder, and a failed start leaves no file', async (t) => {
+  const { campaign, projectsDir } = await setup(t);
+  await fs.mkdir(campaign);
+  let fail = false;
+  const c = createConversations({ folders: [campaign], projectsDir, claude: async () => { if (fail) throw new Error('no'); return ''; } });
+  for (const name of ['../../evil', 'con', '???']) await c.create({ name, text: 'x' });
+  assert.deepEqual((await fs.readdir(path.join(campaign, 'chats'))).sort(), ['_con.md', 'chat.md', 'evil.md']);
+  fail = true;
+  await assert.rejects(c.create({ name: 'later', text: 'x' }));
+  assert.equal((await fs.readdir(path.join(campaign, 'chats'))).length, 3);
 });

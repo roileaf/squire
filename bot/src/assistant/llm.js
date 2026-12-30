@@ -1,4 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { localFetch } from './local-fetch.js';
 
 export class AssistantError extends Error {
@@ -17,21 +20,52 @@ const TOO_LONG = 'This Claude conversation is too long to continue here. Try Dee
 const GONE = "That Claude conversation is no longer on the bot's computer. Choose it again.";
 const NOT_SIGNED_IN = 'Claude Code is not signed in or its sign-in expired. Run "claude setup-token" on the bot machine.';
 
+/**
+ * What a question in a saved conversation runs with: in its campaign folder, reading (only) there, with the
+ * folder's CLAUDE.md. dontAsk refuses anything outside the folder, whatever the table talk says.
+ * save: add the question and answer to the conversation; otherwise answer from a copy that is thrown away.
+ */
+function resumeArgs({ id, cwd, root, save }, promptFile) {
+  return [
+    '--resume', id,
+    ...(save ? [] : ['--fork-session', '--no-session-persistence']),
+    '--tools', 'Read,Grep', '--permission-mode', 'dontAsk',
+    '--setting-sources', 'project',
+    ...(root === cwd ? [] : ['--add-dir', root]),
+    // Without this, Claude Code keeps sending the prompt the conversation started with.
+    '--system-prompt-snapshot', 'off',
+    '--system-prompt-file', promptFile,
+  ];
+}
+
 // Claude Code CLI, streaming. The prompt goes on stdin; never use a shell.
-async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stable, story, volatile, model, signal, resume, onUsage }) {
+async function* askClaudeCode(cfg, prompt) {
+  if (!prompt.resume) {
+    yield* streamClaudeCode(cfg, prompt, ['--setting-sources', '', '--no-session-persistence', '--tools', '', '--system-prompt', prompt.system]);
+    return;
+  }
+  // The game text is too long for a command line, and as the system prompt it isn't saved in the conversation.
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'squire-'));
+  try {
+    const file = path.join(dir, 'prompt.txt');
+    await fs.writeFile(file, prompt.system, { mode: 0o600 });
+    yield* streamClaudeCode(cfg, prompt, resumeArgs(prompt.resume, file));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function* streamClaudeCode({ claudePath, claudeArgs, spawn }, { stable, story, volatile, model, signal, resume, onUsage }, extra) {
   const args = [
     ...claudeArgs,
     '-p', '--model', model,
-    '--strict-mcp-config', '--setting-sources', '',
-    '--no-session-persistence', '--tools', '',
+    '--strict-mcp-config',
+    ...extra,
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-    '--system-prompt', system,
-    // Continue a saved conversation; with no persistence the saved one stays exactly as it was.
-    ...(resume ? ['--resume', resume, '--fork-session'] : []),
   ];
   let child;
   try {
-    child = spawn(claudePath, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(claudePath, args, { stdio: ['pipe', 'pipe', 'pipe'], ...(resume ? { cwd: resume.cwd } : {}) });
   } catch (err) {
     if (err?.code === 'ENOENT') throw new AssistantError(NOT_FOUND, 503);
     if (err?.code === 'EINVAL') {
@@ -49,6 +83,7 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
   let stderr = '';
   let buffer = '';
   let gotDelta = false;
+  let newMessage = false;
   let resultText = '';
   let aborted = false;
   const notify = () => { if (wake) { const w = wake; wake = null; w(); } };
@@ -65,11 +100,13 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
     let msg;
     try { msg = JSON.parse(trimmed); } catch { return; }
     if (msg?.type === 'stream_event' && msg.event?.type === 'message_start') {
+      // A new message after looking something up: keep it apart from what was said before.
+      newMessage = gotDelta;
       const u = msg.event.message?.usage;
       if (u) onUsage?.((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0));
     } else if (msg?.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') {
       const text = msg.event.delta.text;
-      if (text) { gotDelta = true; queue.push(text); }
+      if (text) { queue.push(newMessage ? `\n\n${text}` : text); newMessage = false; gotDelta = true; }
     } else if (msg?.type === 'result' && typeof msg.result === 'string') {
       resultText = msg.result;
     }
@@ -123,6 +160,27 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
     signal?.removeEventListener('abort', onAbort);
     kill();
   }
+}
+
+/** Runs Claude Code once and resolves to what it printed; rejects on any failure. */
+export function runClaude({ claudePath, spawn = nodeSpawn }, args, { cwd, input = '', timeoutMs = 180_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const failed = () => reject(new AssistantError('Claude Code could not do this. Check that it is signed in on the bot machine.', 502));
+    let child;
+    try {
+      child = spawn(claudePath, args, { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch {
+      return failed();
+    }
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (c) => { out += c; });
+    child.stdin.on('error', () => {});
+    child.on('error', () => { clearTimeout(timer); failed(); });
+    child.on('close', (code) => { clearTimeout(timer); if (code === 0) resolve(out); else failed(); });
+    child.stdin.end(input);
+  });
 }
 
 function claudeCodeHealth({ claudePath, claudeArgs, spawn }) {

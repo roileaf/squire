@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,13 @@ import path from 'node:path';
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HEAD_BYTES = 256 * 1024;
+// A conversation made from a chat starts with that chat, before Claude Code names the folder.
+const LONG_HEAD_BYTES = 4 * 1024 * 1024;
+const MAX_FILES = 200;
+const MAX_DEPTH = 5;
+/** The end of a chat that goes into its conversation (about 80k tokens in Hebrew); the file has all of it. */
+const CHAT_CHARS = 100_000;
+const CHATS_DIR = 'chats';
 const TAIL_BYTES = 1024 * 1024;
 const MAX_LISTED = 30;
 const TITLE_CHARS = 90;
@@ -33,7 +41,8 @@ async function ends(file) {
       const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
       return buffer.toString('utf8', 0, bytesRead);
     };
-    const head = await read(0, Math.min(size, HEAD_BYTES));
+    let head = await read(0, Math.min(size, HEAD_BYTES));
+    if (size > HEAD_BYTES && !startFolder(head)) head = await read(0, Math.min(size, LONG_HEAD_BYTES));
     const tail = size <= HEAD_BYTES ? head : await read(Math.max(0, size - TAIL_BYTES), Math.min(size, TAIL_BYTES));
     return { head, tail, at: mtimeMs };
   } finally {
@@ -85,7 +94,27 @@ function titleOf({ head, tail }) {
   return cut((named ?? first() ?? '').replace(/\s+/g, ' ').trim(), TITLE_CHARS) || 'Untitled';
 }
 
-export function createConversations({ folders, projectsDir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects') }) {
+/** A name as a file name: nothing that leaves the folder or that Windows refuses. */
+function fileName(name) {
+  const plain = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim();
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(plain) ? `_${plain}` : plain || 'chat';
+}
+
+/** The files of a campaign folder, relative and with /, without hidden ones. */
+async function filesIn(root, dir = '', depth = 0, out = []) {
+  const list = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => []);
+  for (const item of list.sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    if (out.length >= MAX_FILES) break;
+    if (item.name.startsWith('.') || item.name === 'node_modules') continue;
+    const rel = dir ? `${dir}/${item.name}` : item.name;
+    if (item.isFile()) out.push(rel);
+    else if (item.isDirectory() && depth < MAX_DEPTH) await filesIn(root, rel, depth + 1, out);
+  }
+  return out;
+}
+
+/** claude(args, { cwd, input }) runs Claude Code once and resolves to its output. */
+export function createConversations({ folders, claude, projectsDir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects') }) {
   /** Conversation files that may belong to the chosen folders (by folder name; `open` checks the real folder). */
   async function files() {
     const dirs = await fs.readdir(projectsDir, { withFileTypes: true }).catch(() => []);
@@ -106,7 +135,8 @@ export function createConversations({ folders, projectsDir = path.join(process.e
   async function open(file) {
     const read = await ends(file).catch(() => null);
     const cwd = read && startFolder(read.head);
-    return cwd && folders.some((f) => inside(f, cwd)) ? read : null;
+    const root = cwd && folders.find((f) => inside(f, cwd));
+    return root ? { ...read, cwd, root } : null;
   }
 
   async function find(id) {
@@ -128,8 +158,51 @@ export function createConversations({ folders, projectsDir = path.join(process.e
       }
       return out;
     },
-    /** Whether this id is a conversation from the chosen folders. */
-    has: async (id) => !!(await find(id)),
+    /** Where a conversation from the chosen folders runs, and what is there to look up; null for any other id. */
+    async get(id) {
+      const found = await find(id);
+      return found && { id, cwd: found.cwd, root: found.root, files: await filesIn(found.root) };
+    },
+    /** Whether Claude has it open right now (also when that can't be told). */
+    async isOpen(id) {
+      try {
+        return JSON.parse(await claude(['agents', '--json'])).some((s) => s?.sessionId === id);
+      } catch {
+        return true;
+      }
+    },
+    /** Saves a chat in the first campaign folder and starts a conversation that has read it: { id, title }. */
+    async create({ name, text }) {
+      const [root] = folders;
+      const dir = path.join(root, CHATS_DIR);
+      await fs.mkdir(dir, { recursive: true });
+      const base = fileName(name);
+      let file;
+      for (let n = 1; !file; n++) {
+        const tryName = `${base}${n > 1 ? ` (${n})` : ''}.md`;
+        try {
+          await fs.writeFile(path.join(dir, tryName), `${text}\n`, { flag: 'wx' });
+          file = tryName;
+        } catch (err) {
+          if (err.code !== 'EEXIST') throw err;
+        }
+      }
+      const id = randomUUID();
+      const cutShort = text.length > CHAT_CHARS;
+      const input = [
+        'Below is a chat the game master had with Claude about this campaign. It continues here, so treat it as the earlier part of this conversation.',
+        cutShort ? `It is long, so this is only its latest part. The whole chat is in ${CHATS_DIR}/${file}; look there for anything older.` : '',
+        `<chat>\n${cutShort ? `…${text.slice(-CHAT_CHARS)}` : text}\n</chat>`,
+        'Reply only with: Ready.',
+      ].filter(Boolean).join('\n\n');
+      try {
+        await claude(['-p', '--session-id', id, '--name', name, '--model', 'haiku', '--strict-mcp-config', '--setting-sources', 'project', '--tools', '', '--system-prompt-snapshot', 'off'], { cwd: root, input });
+      } catch (err) {
+        await fs.rm(path.join(dir, file), { force: true });
+        throw err;
+      }
+      return { id, title: name };
+    },
     /** The last few messages, to check it is the right one: [{ who: 'gm' | 'claude', text }]; null when not found. */
     async preview(id) {
       const read = await find(id);

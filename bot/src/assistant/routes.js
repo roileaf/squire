@@ -4,6 +4,8 @@ const BODY_LIMIT = 1_048_576;
 const MAX_WORLD = 200;
 const MAX_QUESTION = 2000;
 const MAX_SHORT = 200;
+const MAX_CHAT_NAME = 80;
+const MAX_CHAT = 3_000_000;
 const MAX_NAME = 60;
 const MAX_VOCAB = 200;
 
@@ -102,6 +104,14 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   app.get('/api/assistant/conversations', { preHandler: requireAuth }, guard(async () => assistant.conversations()));
   app.get('/api/assistant/conversations/:id', { preHandler: requireAuth }, guard(async (req) => assistant.conversationPreview(req.params.id)));
 
+  // A chat from Claude's data export, to continue as a conversation in the campaign folder.
+  app.post('/api/assistant/conversations', { preHandler: requireAuth, bodyLimit: 4 * MAX_CHAT }, guard(async (req, reply) => {
+    const name = text(req.body?.name, MAX_CHAT_NAME);
+    const chat = text(req.body?.text, MAX_CHAT);
+    if (!name || !chat) return bad(reply, 'name and text are required');
+    return assistant.importChat({ name: name.trim(), text: chat });
+  }));
+
   app.post('/api/assistant/summary', { preHandler: requireAuth }, guard(async (req, reply) => {
     const world = req.body?.world;
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
@@ -166,7 +176,9 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         'x-squire-prompt-tokens': String(promptTokens),
         // Which model answered, for the window's answer header.
         ...(by?.model ? { 'x-squire-model': String(by.model).replace(/[^\w.:\-/ ]/g, '').slice(0, 60), 'x-squire-local': by.local ? '1' : '0' } : {}),
-        'access-control-expose-headers': 'x-squire-prompt-tokens, x-squire-model, x-squire-local',
+        // Whether the question and answer went into the Claude conversation it continues.
+        ...(typeof by?.saved === 'boolean' ? { 'x-squire-saved': by.saved ? '1' : '0' } : {}),
+        'access-control-expose-headers': 'x-squire-prompt-tokens, x-squire-model, x-squire-local, x-squire-saved',
       });
       try {
         while (!step.done && !raw.destroyed) {

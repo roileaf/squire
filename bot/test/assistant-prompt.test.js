@@ -342,9 +342,18 @@ test('without a conversation the prompt stays as it was', () => {
   }
 });
 
-test('in a resumed conversation the prompt says what the earlier messages are', () => {
-  const p = buildPrompt({ question: 'q', context, resumed: true });
-  assert.match(p.volatile, /earlier messages/i);
-  assert.ok(p.volatile.indexOf('earlier messages') < p.volatile.indexOf("## GM's request"));
+test('in a resumed conversation only the request is said; everything else is background for that answer', () => {
+  const p = buildPrompt({ question: 'Where is Oleg?', context, now: '[20:00:00] Dana: hello there', resumed: { root: '/games/k', files: ['CLAUDE.md', 'chats/Dana.md'] } });
+  assert.equal(p.volatile, 'Where is Oleg?');
+  assert.equal(p.stable + p.story, '');
+  assert.match(p.system, /earlier messages/i);
+  assert.match(p.system, /hello there/);
+  assert.match(p.system, /\/games\/k/);
+  assert.match(p.system, /- chats\/Dana\.md/);
+  assert.match(p.system, /entire answer in English/);
+  const quick = buildPrompt({ quick: 'next', question: 'by boat', context, resumed: { root: '/k', files: [] } });
+  assert.match(quick.volatile, /What could happen next.*by boat/s);
+  assert.doesNotMatch(quick.volatile, /Preset request/);
+  assert.match(quick.system, /Preset request/);
   assert.doesNotMatch(buildPrompt({ question: 'q', context }).volatile, /earlier messages/i);
 });

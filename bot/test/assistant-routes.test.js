@@ -326,3 +326,22 @@ test('conversation routes need auth, list and preview; ask passes the chosen id'
   assert.equal((await ask({ x: 1 })).statusCode, 400);
   assert.deepEqual(seen, ['a', undefined, undefined]);
 });
+
+test('a chat is brought in with a name and its text; answers say whether they were saved', async () => {
+  const seen = [];
+  const app = await server(fake({
+    importChat: async (c) => { seen.push(c); return { id: 'new', title: c.name }; },
+    ask: async function* (a) { a.onPrompt(10, { model: 'haiku', local: false, saved: false }); yield 'x'; },
+  }));
+  const post = (payload, headers = auth) => app.inject({ method: 'POST', url: '/api/assistant/conversations', headers, payload });
+  assert.equal((await post({ name: 'n', text: 't' }, {})).statusCode, 401);
+  assert.equal((await post({ name: '', text: 't' })).statusCode, 400);
+  assert.equal((await post({ name: 'n' })).statusCode, 400);
+  // Well over the other routes' size limit.
+  const big = 'א'.repeat(900_000);
+  assert.deepEqual((await post({ name: ' Dana ', text: big })).json(), { id: 'new', title: 'Dana' });
+  assert.equal(seen[0].text.length, big.length);
+  const res = await app.inject({ method: 'POST', url: '/api/assistant/ask', headers: auth, payload: { world: 'A', question: 'q', conversation: 'a' } });
+  assert.equal(res.headers['x-squire-saved'], '0');
+  assert.match(res.headers['access-control-expose-headers'], /x-squire-saved/);
+});

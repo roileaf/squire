@@ -335,8 +335,12 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     transcript.clear(world);
   }
 
+  /** Conversations an answer is being written into right now. */
+  const answering = new Set();
+
   async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names, history, conversation }) {
-    if (conversation && !(await conversations?.has(conversation))) {
+    const place = conversation ? await conversations?.get(conversation) : null;
+    if (conversation && !place) {
       throw new AssistantError("That Claude conversation isn't available on the bot. Choose it again.", 404);
     }
     const deep = depth === 'deep';
@@ -364,15 +368,31 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
       now: recent.length ? transcript.format(recent) : '',
       language,
       history,
-      resumed: !!conversation,
+      resumed: place,
       // Small local models follow a short, task-first prompt far better than the full rule set.
       compact: route.llm.provider === 'openai',
     });
-    const by = { model: route.model, local: route === fastLlm };
-    onPrompt?.(estimateTokens(prompt), by);
-    // The estimate can't see the conversation itself; Claude reports the real size before its first word.
-    const resume = conversation ? { resume: conversation, onUsage: (tokens) => onPrompt?.(tokens, by) } : {};
-    yield* route.llm.ask({ ...prompt, model: route.model, signal, ...resume });
+    // Two writers would garble a conversation: one that is open in Claude, or being answered, is only copied.
+    const save = !!place && !answering.has(place.id);
+    if (save) answering.add(place.id);
+    try {
+      const saved = save && !(await conversations.isOpen(place.id));
+      const by = { model: route.model, local: route === fastLlm, ...(place ? { saved } : {}) };
+      onPrompt?.(estimateTokens(prompt), by);
+      // The estimate can't see the conversation itself; Claude reports the real size before its first word.
+      const resume = place
+        ? { resume: { id: place.id, cwd: place.cwd, root: place.root, save: saved }, onUsage: (tokens) => onPrompt?.(tokens, by) }
+        : {};
+      yield* route.llm.ask({ ...prompt, model: route.model, signal, ...resume });
+    } finally {
+      if (save) answering.delete(place.id);
+    }
+  }
+
+  /** Turns the text of a Claude chat into a conversation in the campaign folder: { id, title }. */
+  async function importChat({ name, text }) {
+    if (!conversations) throw new AssistantError('Set ASSISTANT_CLAUDE_FOLDERS on the bot first.', 404);
+    return conversations.create({ name, text });
   }
 
   /** The GM's Claude conversations that can be continued, and whether any folder was chosen for them. */
@@ -457,5 +477,5 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     await transcript.flush?.();
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
+  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, importChat, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
 }

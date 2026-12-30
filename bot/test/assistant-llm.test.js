@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -330,27 +330,46 @@ test('openai-compatible: thinking is off unless asked for', async () => {
   assert.equal(bodies[1].reasoning_effort, undefined);
 });
 
-test('resume continues a saved conversation without saving anything, and reports its real size', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'fake-claude-'));
+test('resume answers in the campaign folder, may only read there, and saves the question without the game text', async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'fake-claude-')));
   process.env.FAKE_ARGV_FILE = path.join(dir, 'argv.json');
-  try {
+  const run = async (resume) => {
     const seen = [];
-    const out = await collect(cliLlm('usage').ask({ ...prompt, resume: 'abc', onUsage: (n) => seen.push(n) }));
+    const out = await collect(cliLlm('usage').ask({ ...prompt, stable: '', volatile: 'Where is Oleg?', resume, onUsage: (n) => seen.push(n) }));
     assert.deepEqual(out, ['ok']);
     assert.deepEqual(seen, [4402]);
-    const { argv } = JSON.parse(readFileSync(process.env.FAKE_ARGV_FILE, 'utf8'));
-    assert.equal(argv[argv.indexOf('--resume') + 1], 'abc');
-    assert.ok(argv.includes('--fork-session') && argv.includes('--no-session-persistence'));
-    assert.equal(argv[argv.indexOf('--tools') + 1], '');
-    await collect(cliLlm('usage').ask(prompt));
-    assert.ok(!JSON.parse(readFileSync(process.env.FAKE_ARGV_FILE, 'utf8')).argv.includes('--resume'));
+    return JSON.parse(readFileSync(process.env.FAKE_ARGV_FILE, 'utf8'));
+  };
+  try {
+    const { argv, stdin, fileText, cwd } = await run({ id: 'abc', cwd: dir, root: dir, save: true });
+    const after = (flag) => argv[argv.indexOf(flag) + 1];
+    assert.equal(after('--resume'), 'abc');
+    assert.equal(cwd, dir);
+    assert.equal(stdin, 'Where is Oleg?');
+    assert.equal(fileText, 'SYS');
+    assert.equal(existsSync(after('--system-prompt-file')), false, 'the game text is not left on disk');
+    // Claude Code otherwise keeps the first prompt of a conversation and ignores this one.
+    assert.equal(after('--system-prompt-snapshot'), 'off');
+    assert.equal(after('--tools'), 'Read,Grep');
+    assert.equal(after('--permission-mode'), 'dontAsk');
+    assert.equal(after('--setting-sources'), 'project');
+    assert.ok(argv.includes('--strict-mcp-config'));
+    for (const flag of ['--fork-session', '--no-session-persistence', '--system-prompt', '--add-dir']) assert.ok(!argv.includes(flag), flag);
+
+    const copy = (await run({ id: 'abc', cwd: dir, root: path.dirname(dir), save: false })).argv;
+    assert.ok(copy.includes('--fork-session') && copy.includes('--no-session-persistence'));
+    assert.equal(copy[copy.indexOf('--add-dir') + 1], path.dirname(dir));
   } finally {
     delete process.env.FAKE_ARGV_FILE;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
+test('text before and after a lookup does not run together', async () => {
+  assert.equal((await collect(cliLlm('lookup').ask(prompt))).join(''), 'One.\n\nTwo.');
+});
+
 test('resume errors say what to do about the conversation', async () => {
-  await assert.rejects(collect(cliLlm('too-long').ask({ ...prompt, resume: 'abc' })), (e) => e.status === 413 && /too long/.test(e.message) && /Code tab/.test(e.message));
-  await assert.rejects(collect(cliLlm('gone').ask({ ...prompt, resume: 'abc' })), (e) => e.status === 404 && /Choose it again/.test(e.message));
+  await assert.rejects(collect(cliLlm('too-long').ask({ ...prompt, resume: { id: 'abc', cwd: tmpdir(), root: tmpdir(), save: false } })), (e) => e.status === 413 && /too long/.test(e.message) && /Code tab/.test(e.message));
+  await assert.rejects(collect(cliLlm('gone').ask({ ...prompt, resume: { id: 'abc', cwd: tmpdir(), root: tmpdir(), save: false } })), (e) => e.status === 404 && /Choose it again/.test(e.message));
 });
