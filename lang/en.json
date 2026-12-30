@@ -9,6 +9,10 @@
         "Name": "Import Discord rolls into chat",
         "Hint": "When a GM is online, post rolls made in Discord into the Foundry chat log."
       },
+      "SecretInChannel": {
+        "Name": "Show secret results in the channel",
+        "Hint": "GMs see the results of their own secret rolls, and of secret requests answered within 15 minutes, in the Discord channel as messages only they can see. Those disappear when Discord restarts. Other secret results come by DM. Off: always by DM."
+      },
       "KingdomSync": {
         "Name": "Sync the Kingmaker kingdom to Discord",
         "Hint": "With PF2e Kingmaker Tools active, send the party's kingdom sheet to the Discord bot so players can run kingdom turns there."

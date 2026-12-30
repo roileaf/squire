@@ -139,6 +139,8 @@ Players can also pick the creature on the roll itself with `/roll … target:`, 
 
 **Different GMs per campaign:** list a world's GMs under **Discord GMs for this campaign** in its setup window. Only they get that campaign's secret rolls and other GM messages, and only they can use its GM commands and buttons. Anyone the list leaves out is an ordinary player there, including the people in `GM_DISCORD_IDS`, who run every world that lists nobody. All campaigns still share one `FOUNDRY_TOKEN`, and anyone who has it can read or change any campaign's data on the bot, so give it only to GMs you trust.
 
+**Secret results:** a GM sees the result of their own secret roll right in the channel, in a message only they can see. The same goes for a secret `/request` they sent, if the player rolls within 15 minutes. Discord doesn't allow it otherwise, so everything else comes by DM: later rolls, secret rolls players start themselves, and results for the campaign's other GMs. These private messages give no notification and disappear when Discord restarts. To get DMs only, turn off **Show secret results in the channel** in Squire's settings.
+
 **What players see:** results the dice decide on their own are public, such as Draw Steel tier and effect, "with Hope / with Fear", natural 20s, 5e attack crits and death saves. Anything that needs a DC stays private. Every roll is DM'd to each GM:
 - With a DC from `/request`, the DM shows the outcome.
 - Otherwise use **Set DC**, or **Easy / Medium / Hard** for Draw Steel tests.

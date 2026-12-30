@@ -93,6 +93,11 @@ export function initAutoSync() {
   // A user's assigned character changed.
   Hooks.on('updateUser', (user, changes) => 'character' in changes && scheduleSync());
 
+  // How secret results reach the GM changed (the first change creates the setting).
+  for (const hook of ['createSetting', 'updateSetting']) {
+    Hooks.on(hook, (setting) => setting?.key === `${MODULE_ID}.secretInChannel` && scheduleSync());
+  }
+
   if (isPrimaryGM() && getSetting('autoSync') && getSetting('botUrl')) {
     syncNow().then((res) => !res.ok && notifyOnce(res.error));
   }

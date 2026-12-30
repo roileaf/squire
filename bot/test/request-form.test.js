@@ -145,7 +145,10 @@ test('form: everyone, with a target and secret', async () => {
   assert.equal(req.group, true);
   assert.equal(req.targetTokenId, 't1');
   assert.equal(req.secret, true);
-  assert.match(send.calls.replies.at(-1).content, /everyone roll \*\*Perception\*\*/);
+  const [posted, summary] = send.calls.replies;
+  assert.match(posted.content, /everyone roll \*\*Perception\*\*/);
+  assert.ok(!posted.flags, 'the request is public');
+  assert.equal(summary.flags, EPHEMERAL, 'its secret summary is only for the GM');
 });
 
 test('form: switching player drops rolls they lack; cancel and expired forms', async () => {

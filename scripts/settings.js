@@ -41,6 +41,16 @@ export function registerSettings(MappingApp, SearchApp, SpellingsApp) {
     default: true,
   });
 
+  // Synced to the bot in the snapshot (sync.js syncs when it changes).
+  game.settings.register(MODULE_ID, 'secretInChannel', {
+    name: 'SQUIRE.Settings.SecretInChannel.Name',
+    hint: 'SQUIRE.Settings.SecretInChannel.Hint',
+    scope: 'world',
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+
   game.settings.register(MODULE_ID, 'kingdomSync', {
     name: 'SQUIRE.Settings.KingdomSync.Name',
     hint: 'SQUIRE.Settings.KingdomSync.Hint',

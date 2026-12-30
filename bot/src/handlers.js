@@ -2,7 +2,8 @@ import { DiceError, rollFormula, splitNote } from './dice.js';
 import { typedRolls } from './typed-rolls.js';
 import { resolveActor, findRollable, listRollables, previewChoices, rollablesOf, snapshotAgeDays } from './actors.js';
 import { rollRollable, damagePartial, judge, penalty, saveMultiplier } from './rules.js';
-import { skillAction, actionEffect, defenseKey } from './skill-actions.js';
+import { skillAction, actionEffect, defenseKey, secretCheck } from './skill-actions.js';
+import { createPrivateCards } from './private-cards.js';
 import { autoMode } from './advantage.js';
 import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
@@ -33,7 +34,7 @@ const row = (...buttons) => ({ type: 1, components: buttons });
 const NO_SEARCH = "Nothing to search yet for this campaign. The GM uploads the compendiums from Foundry: **Game Settings → Squire → Searchable compendiums**.";
 const SEARCH_GONE = "That entry isn't searchable anymore. Run /search again.";
 
-export function createHandlers({ store, search = null, maps = null, gmIds, allowedChannels = null, rng = Math.random, client, log = console, memberLookupMs = 1500 }) {
+export function createHandlers({ store, search = null, maps = null, gmIds, allowedChannels = null, rng = Math.random, client, log = console, memberLookupMs = 1500, now = Date.now }) {
   const snapshotOf = (worldId) => (worldId ? store.getSnapshot(worldId) : null);
   /** Who runs a campaign: the GMs named in its Foundry setup, or the bot's own list when it names none. */
   function gmsOf(worldId) {
@@ -46,6 +47,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     if (worldId === undefined) throw new Error('isGm needs a campaign');
     return gmsOf(worldId).has(userId);
   }
+  /** Secret results for a GM go in the channel, only they can see them (the campaign can turn it off: DMs). */
+  const cards = createPrivateCards({ ephemeral: EPHEMERAL, now });
+  const secretInChannel = (worldId) => snapshotOf(worldId)?.secretInChannel !== false;
   /** A stored roll, for a button only its campaign's GMs may use. */
   function rollForGm(i, id) {
     const roll = store.getRoll(id);
@@ -121,16 +125,49 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     return { embeds: [gmDmEmbed(roll, actor, messageUrl(roll), { campaign })], components: gmButtons(roll) };
   }
 
-  async function sendGmDms(roll) {
+  async function sendDm(userId, payload) {
+    const user = await client.users.fetch(userId);
+    const msg = await user.send(payload);
+    return { userId, channelId: msg.channelId, messageId: msg.id };
+  }
+
+  /** Show a GM a result: privately in the channel through `door` (see private-cards.js), else by DM. */
+  async function sendToGm(what, userId, payload, door) {
+    if (door) {
+      try {
+        return await cards.show(what, userId, door, payload);
+      } catch (err) {
+        log.warn?.(`[squire] private result refused, sending a DM: ${err?.message ?? err}`);
+      }
+    }
+    return sendDm(userId, payload);
+  }
+
+  /** Bring a sent result up to date. Returns where it is now (a private card can move to a DM). */
+  async function refreshForGm(what, sent, payload) {
+    if (sent.private) return (await cards.update(what, sent, payload)) ?? sendDm(sent.userId, payload);
+    const channel = await client.channels.fetch(sent.channelId);
+    await channel.messages.edit(sent.messageId, payload);
+    return sent;
+  }
+
+  /** Refresh every GM's copy; returns the new list when one moved, else null. */
+  async function refreshAll(what, sent = [], payload) {
+    const results = await Promise.allSettled(sent.map((s) => refreshForGm(what, s, payload)));
+    const next = results.map((r, idx) => (r.status === 'fulfilled' ? r.value : sent[idx]));
+    return next.some((s, idx) => s !== sent[idx]) ? next : null;
+  }
+
+  /** `own`: the roller is a GM who already has the result in front of them (its entry). */
+  async function sendGmDms(roll, own = null) {
     const payload = dmPayload(roll);
+    const inChannel = roll.secret && secretInChannel(roll.worldId);
     const results = await Promise.allSettled(
-      [...gmsOf(roll.worldId)].map(async (userId) => {
-        const user = await client.users.fetch(userId);
-        const msg = await user.send(payload);
-        return { userId, channelId: msg.channelId, messageId: msg.id };
-      }),
+      [...gmsOf(roll.worldId)]
+        .filter((userId) => userId !== own?.userId)
+        .map((userId) => sendToGm(`roll:${roll.id}`, userId, payload, inChannel ? cards.requestDoor(roll.requestId, userId) : null)),
     );
-    const gmDms = [];
+    const gmDms = own ? [own] : [];
     for (const r of results) {
       if (r.status === 'fulfilled') gmDms.push(r.value);
       else log.warn?.(`[squire] GM DM failed: ${r.reason?.message ?? r.reason}`);
@@ -139,13 +176,17 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   }
 
   async function refreshGmDms(roll) {
-    const payload = dmPayload(roll);
-    await Promise.allSettled(
-      (roll.gmDms ?? []).map(async (dm) => {
-        const channel = await client.channels.fetch(dm.channelId);
-        await channel.messages.edit(dm.messageId, payload);
-      }),
-    );
+    const moved = await refreshAll(`roll:${roll.id}`, roll.gmDms, dmPayload(roll));
+    if (moved) await store.updateRoll(roll.id, { gmDms: moved });
+  }
+
+  /** The reply to a secret roll. Returns the roller's own copy of the result if they're a GM and got it here. */
+  async function replySecret(i, roll, comps) {
+    const own = isGm(i.user.id, roll.worldId ?? null) && secretInChannel(roll.worldId);
+    if (own && !comps.length) return cards.reply(`roll:${roll.id}`, i, dmPayload(roll));
+    await i.reply({ content: SECRET_TEXT, flags: EPHEMERAL, ...(comps.length ? { components: comps } : {}) });
+    // The reply has a menu of its own (who's in the area), so the result is a second message.
+    return own ? cards.showNow(`roll:${roll.id}`, i, dmPayload(roll)).catch(() => null) : null;
   }
 
   /** Secret-check skill actions (Sense Motive, Lie) are always rolled secretly, whatever was asked. */
@@ -166,9 +207,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       guildId: i.guildId,
       channelId: i.channelId,
     });
+    let own = null;
     if (secret) {
-      const comps = components(roll.id);
-      await i.reply({ content: SECRET_TEXT, flags: EPHEMERAL, ...(comps.length ? { components: comps } : {}) });
+      own = await replySecret(i, roll, components(roll.id));
     } else {
       const actor = actorById(worldId, actorId);
       const embed = publicRollEmbed(roll, actor, actor ? snapshotAgeDays(snapshotOf(worldId)) : null, { userName: roll.userName });
@@ -180,7 +221,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     // Nothing left for the GM to decide (no buttons) on a pre-judged public roll: no DM,
     // unless it repeats a once-per-turn kingdom activity (the GM DM says "already done this turn").
     const skipDm = preJudged && !roll.repeat && !(roll.leaderRoll > 1) && !gmButtons(store.getRoll(roll.id)).length;
-    if ((dmGms || secret) && !skipDm) await sendGmDms(store.getRoll(roll.id));
+    if ((dmGms || secret) && !skipDm) await sendGmDms(store.getRoll(roll.id), own);
     return store.getRoll(roll.id);
   }
 
@@ -380,10 +421,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   async function sendGroupSummary(request) {
     const payload = groupSummaryPayload(request);
     const gmDms = [];
+    const inChannel = request.secret && secretInChannel(request.worldId);
     for (const userId of gmsOf(request.worldId)) {
       try {
-        const msg = await (await client.users.fetch(userId)).send(payload);
-        gmDms.push({ userId, channelId: msg.channelId, messageId: msg.id });
+        gmDms.push(await sendToGm(`request:${request.id}`, userId, payload, inChannel ? cards.requestDoor(request.id, userId) : null));
       } catch (err) {
         log.warn?.(`[squire] group summary DM failed: ${err.message}`);
       }
@@ -392,10 +433,8 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   }
 
   async function refreshGroupSummary(request) {
-    const payload = groupSummaryPayload(request);
-    await Promise.allSettled(
-      (request.gmDms ?? []).map(async (dm) => (await client.channels.fetch(dm.channelId)).messages.edit(dm.messageId, payload)),
-    );
+    const moved = await refreshAll(`request:${request.id}`, request.gmDms, groupSummaryPayload(request));
+    if (moved) await store.updateRequest(request.id, { gmDms: moved });
   }
 
   const keysOf = (request) => (request.keys?.length ? request.keys : [request.key]);
@@ -468,6 +507,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         components: requestButtons(request.id, labels),
         allowedMentions: { users: actors.map((a) => a.ownerDiscordId) },
       });
+      cards.noteRequest(request.id, i);
       await store.updateRequest(request.id, { messageId: msg?.id });
       await sendGroupSummary(store.getRequest(request.id));
       return;
@@ -485,6 +525,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       components: requestButtons(request.id, labels),
       allowedMentions: { users: [spec.playerId] },
     });
+    cards.noteRequest(request.id, i);
     await store.updateRequest(request.id, { messageId: msg?.id });
   }
 
@@ -663,8 +704,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       secret: draft.secret,
       targetTokenId: draft.targetTokenId,
     };
+    const here = secretInChannel(draft.worldId) && (draft.secret || draft.keys.some(secretCheck));
     await sendRequest(i, draft.worldId, spec, async (payload) => {
-      await i.update({ content: '✅ Request sent.', components: [] });
+      await i.update({ content: `✅ Request sent.${here ? ' Secret results show up here for 15 minutes, and by DM after that.' : ''}`, components: [] });
       return i.followUp(payload);
     });
     drafts.delete(id);
@@ -1375,13 +1417,14 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       };
     }
     const fromMenu = !!i.isStringSelectMenu?.();
-    if (i.channelId === source.channelId && !fromMenu) {
+    const fromPrivate = !!i.message?.flags?.has?.(EPHEMERAL);
+    if (i.channelId === source.channelId && !fromMenu && !fromPrivate) {
       await postRoll(i, partial, { worldId: source.worldId, actorId: source.actorId, dmGms: hasTarget });
       await clearDamageRequest(source);
       return;
     }
-    // From the private situation menu, or a GM DM: post the damage as a normal message where the
-    // attack was rolled (replying to the private menu would show "message could not be loaded").
+    // From the private situation menu, a private result, or a GM DM: post the damage as a normal message where the
+    // attack was rolled (replying to a private message would show "message could not be loaded").
     if (fromMenu) await i.update({ content: `Rolled ${critical ? 'critical ' : ''}damage.`, components: [] });
     else await i.reply({ content: `Rolling ${critical ? 'critical ' : ''}damage in the thread…`, flags: EPHEMERAL });
     const roll = await store.addRoll({
@@ -1732,6 +1775,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       return;
     }
     try {
+      if (i.customId) cards.noteClick(i);
       await fn();
     } catch (err) {
       const content = err instanceof UserError ? err.message : 'Something went wrong.';

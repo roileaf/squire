@@ -62,6 +62,7 @@ export async function buildSnapshot() {
     syncedAt: new Date().toISOString(),
     channels: linkedChannels(),
     gmDiscordIds: discordIds(getSetting('gmIds')).ids,
+    secretInChannel: getSetting('secretInChannel'),
     targets: adapter.targets ? await adapter.targets() : [],
     mappings: rows.map(({ discordId, foundryUserId, actorId }) => ({ discordId: String(discordId).trim(), foundryUserId, actorId: actorId || null })),
     actors,

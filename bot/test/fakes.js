@@ -61,7 +61,7 @@ let nextReplyId = 1;
 
 /** Generic interaction fake recording replies. */
 export function makeInteraction({ type = 'command', commandName, userId, values = {}, customId, channelId = 'chan1', parentId = null, fields = {} }) {
-  const calls = { replies: [], modals: [], responds: [], messageEdits: [], defers: [], edits: [], updates: [] };
+  const calls = { replies: [], modals: [], responds: [], messageEdits: [], defers: [], edits: [], updates: [], cardEdits: [] };
   const i = {
     calls,
     commandName,
@@ -73,6 +73,8 @@ export function makeInteraction({ type = 'command', commandName, userId, values 
     options: optionsFrom(values),
     fields: { getTextInputValue: (n) => fields[n], getStringSelectValues: (n) => (fields[n] === undefined ? undefined : [].concat(fields[n])) },
     message: { id: 'origmsg', async edit(payload) { calls.messageEdits.push(payload); } },
+    // Edits this interaction's own private messages, by id.
+    webhook: { async editMessage(id, payload) { calls.cardEdits.push({ id, payload }); } },
     replied: false,
     async reply(payload) {
       calls.replies.push(payload);

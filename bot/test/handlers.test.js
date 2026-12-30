@@ -867,10 +867,12 @@ test('creature Strike vs a PC is judged against the PC AC and is secret by defau
   assert.equal(r.outcome, 'Success');
   assert.equal(r.targetName, 'Ezren');
   assert.equal(r.targetActorId, 'ezren');
-  const dm = client.sent.find((s) => s.userId === GM);
-  assert.match(allText(dm.payload.embeds), /Goblin Warrior/);
-  assert.ok(allText(dm.payload.components).includes('dr:dmg:1')); // GM rolls the creature's damage directly
-  assert.ok(!allText(dm.payload.components).includes('askdmg'));
+  // The GM who rolled sees it privately in the channel; the other GM gets a DM.
+  for (const card of [i.calls.replies[0], client.sent.find((s) => s.userId === GM2).payload]) {
+    assert.match(allText(card.embeds), /Goblin Warrior/);
+    assert.ok(allText(card.components).includes('dr:dmg:1')); // GM rolls the creature's damage directly
+    assert.ok(!allText(card.components).includes('askdmg'));
+  }
   assert.equal(client.channelMessages.length, 0); // no public damage request for creature rolls
 });
 
