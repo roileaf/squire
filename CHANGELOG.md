@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.15
+
+Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
+
+- **Live assistant: ask inside your own Claude conversations.** Pick one at the top of the window and every question continues it, with its project instructions and the files in its campaign folder. Questions and answers are saved in it, so Claude remembers them next time. This needs Claude Code on the bot's computer as the assistant's model, and `ASSISTANT_CLAUDE_FOLDERS` in the bot's `.env` ([how to set it up](https://github.com/roileaf/squire/blob/main/bot/README.md)).
+- **Chats from Claude's Chat tab** can be added from Claude's data export. Each becomes a new conversation that knows the chat; the original in the Chat tab doesn't change. Without the setup above, you can paste a summary instead.
+- In a Claude conversation, Deep uses `opus` (change it with `ASSISTANT_MODEL_CHAT`). It keeps the conversation's own way of answering, but takes longer and uses more of your Claude plan. Fast is quicker and follows it less closely.
+- **Follow-up questions:** a typed question continues the chat in the window. New chat starts over, and Copy all copies it to paste elsewhere.
+- **New window layout.** The answer gets most of the space and the question box is at the bottom. End session, Options and Story compendiums moved to the ⋮ menu, and the token counts show when you hover over the model's name.
+- **Copy scene** copies a passage written for the players, without the notes for you around it.
+- Answers show quoted passages, bold text and tables, and Hebrew lines that start with an English word read right to left.
+
 ## 1.1.14
 
 Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
