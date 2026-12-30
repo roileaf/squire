@@ -3,6 +3,16 @@
 <button type="button" class="squire-icon" data-action="clearTranscript" data-tooltip="{{localize "SQUIRE.Assistant.ClearTranscript"}}" aria-label="{{localize "SQUIRE.Assistant.ClearTranscript"}}"><i class="fa-solid fa-file-circle-plus"></i></button>
 {{/if}}
 {{/inline}}
+{{#*inline "transcriber"}}
+{{#if stt.managed}}
+<span class="squire-stt{{#if stt.live}} live{{/if}}">
+  <span class="squire-stt-state" role="img" data-tooltip="{{stt.label}}" aria-label="{{stt.label}}"><i class="fa-solid {{#if stt.loading}}fa-spinner fa-spin{{else}}fa-closed-captioning{{/if}}"></i></span>
+  {{#if stt.canStart}}<button type="button" class="squire-icon" data-action="sttControl" data-stt-action="start" data-tooltip="{{localize "SQUIRE.Assistant.Stt.Start"}}" aria-label="{{localize "SQUIRE.Assistant.Stt.Start"}}"><i class="fa-solid fa-play"></i></button>{{/if}}
+  {{#if stt.canRestart}}<button type="button" class="squire-icon" data-action="sttControl" data-stt-action="restart" data-tooltip="{{localize "SQUIRE.Assistant.Stt.Restart"}}" aria-label="{{localize "SQUIRE.Assistant.Stt.Restart"}}"><i class="fa-solid fa-rotate-right"></i></button>{{/if}}
+  {{#if stt.canStop}}<button type="button" class="squire-icon" data-action="sttControl" data-stt-action="stop" data-tooltip="{{localize "SQUIRE.Assistant.Stt.Stop"}}" aria-label="{{localize "SQUIRE.Assistant.Stt.Stop"}}"><i class="fa-solid fa-power-off"></i></button>{{/if}}
+</span>
+{{/if}}
+{{/inline}}
 <section class="squire-assistant-status">
   {{#if error}}
   <div class="squire-callout error"><i class="fa-solid fa-plug-circle-xmark"></i><span>{{error}}</span></div>
@@ -12,37 +22,26 @@
     <span class="squire-statusbar-text"><i class="fa-solid fa-microphone"></i> {{listeningIn}}</span>
     {{> newSessionButton}}
     <button type="button" class="squire-chip" data-action="stop"><i class="fa-solid fa-stop"></i> {{localize "SQUIRE.Assistant.Stop"}}</button>
+    {{> transcriber}}
   </div>
   {{else if status}}
   <div class="squire-statusbar">
     <span class="squire-dot"></span>
-    <span class="squire-statusbar-text">{{localize "SQUIRE.Assistant.NotListening"}}</span>
     {{#if channels.length}}
-    <select name="channel">
+    <select name="channel" aria-label="{{localize "SQUIRE.Assistant.Listen"}}">
       {{#each channels}}
       <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}} ({{members}})</option>
       {{/each}}
     </select>
     <button type="button" class="squire-chip" data-action="listen"><i class="fa-solid fa-microphone"></i> {{localize "SQUIRE.Assistant.Listen"}}</button>
+    {{else}}
+    <span class="squire-statusbar-text">{{localize "SQUIRE.Assistant.NotListening"}}</span>
     {{/if}}
     {{> newSessionButton}}
+    {{> transcriber}}
   </div>
   {{/if}}
-  {{#if stt.managed}}
-  <div class="squire-statusbar squire-stt{{#if stt.live}} live{{/if}}">
-    <span class="squire-statusbar-text"><i class="fa-solid fa-closed-captioning"></i> {{stt.label}}</span>
-    {{#if stt.canStart}}
-    <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="start"><i class="fa-solid fa-play"></i> {{localize "SQUIRE.Assistant.Stt.Start"}}</button>
-    {{/if}}
-    {{#if stt.canRestart}}
-    <button type="button" class="squire-icon" data-action="sttControl" data-stt-action="restart" data-tooltip="{{localize "SQUIRE.Assistant.Stt.Restart"}}" aria-label="{{localize "SQUIRE.Assistant.Stt.Restart"}}"><i class="fa-solid fa-rotate-right"></i></button>
-    {{/if}}
-    {{#if stt.canStop}}
-    <button type="button" class="squire-chip" data-action="sttControl" data-stt-action="stop"><i class="fa-solid fa-power-off"></i> {{localize "SQUIRE.Assistant.Stt.Stop"}}</button>
-    {{/if}}
-  </div>
-  {{/if}}
-  {{#if sttDown}}
+    {{#if sttDown}}
   <div class="squire-callout warn"><i class="fa-solid fa-triangle-exclamation"></i>
     <span>{{localize "SQUIRE.Assistant.SttDown"}}
       <span class="squire-callout-actions">

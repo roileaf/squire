@@ -6,7 +6,7 @@ import { conversationText, followUpQuery, historyFor, historyTokens } from './li
 import { conversationOptions, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -49,12 +49,14 @@ function contentLink(doc, text) {
  * ever goes in via textContent. Marked names that `links` resolves become content links.
  */
 function paintAnswer(el, text, links = null) {
-  const line = (tag, parts) => {
+  const line = (tag, parts, quote) => {
     const node = document.createElement(tag);
     node.dir = lineDir(parts.map((p) => p.text).join(''));
     for (const p of parts) {
       const span = document.createElement('span');
-      if (PART_CLASS[p.kind]) span.className = PART_CLASS[p.kind];
+      // Scenes often come with their speech in bold: show it as speech, so bold still stands out.
+      const kind = quote && p.kind === 'strong' && /^["“„״]/.test(p.text) ? 'speech' : p.kind;
+      if (PART_CLASS[kind]) span.className = PART_CLASS[kind];
       const doc = p.ref && links ? resolveLink(links, p.ref) : null;
       if (doc) span.append(contentLink(doc, p.text));
       else span.textContent = p.text;
@@ -64,7 +66,7 @@ function paintAnswer(el, text, links = null) {
     return node;
   };
   const draw = (b) => {
-    if (b.type === 'p') return line('p', b.parts);
+    if (b.type === 'p') return line('p', b.parts, b.quote);
     if (b.type === 'h') {
       const h = document.createElement('h4');
       h.className = 'squire-branch';
@@ -78,7 +80,7 @@ function paintAnswer(el, text, links = null) {
       table.dir = lineDir(b.rows.flat(2).map((p) => p.text).join(' ')).replace('auto', 'ltr');
       for (const [i, cells] of b.rows.entries()) {
         const tr = document.createElement('tr');
-        tr.append(...cells.map((parts) => line(i ? 'td' : 'th', parts)));
+        tr.append(...cells.map((parts) => line(i ? 'td' : 'th', parts, b.quote)));
         table.append(tr);
       }
       return table;
@@ -86,7 +88,7 @@ function paintAnswer(el, text, links = null) {
     const ul = document.createElement('ul');
     // dir="auto" on the list would skip its items (they carry their own dir), so take the direction of most of its text
     ul.dir = lineDir(b.items.flat().map((p) => p.text).join(' ')).replace('auto', 'ltr');
-    ul.append(...b.items.map((parts) => line('li', parts)));
+    ul.append(...b.items.map((parts) => line('li', parts, b.quote)));
     return ul;
   };
   const nodes = [];
@@ -111,6 +113,22 @@ function paintAnswer(el, text, links = null) {
  */
 let turns = [];
 
+/** A "Copy scene" button under each passage for the players; it copies that passage alone. */
+function addSceneButtons(reply) {
+  reply.querySelectorAll('blockquote.squire-passage').forEach((passage, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'squire-chip squire-copy-scene';
+    button.dataset.action = 'copyScene';
+    button.dataset.scene = i;
+    button.dataset.tooltip = t('CopySceneHint');
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-copy';
+    button.append(icon, document.createTextNode(` ${t('CopyScene')}`));
+    passage.after(button);
+  });
+}
+
 /** One question and its answer; everything typed or written by the model goes in as text. */
 function turnElement(turn) {
   const el = document.createElement('article');
@@ -122,11 +140,12 @@ function turnElement(turn) {
   const reply = document.createElement('div');
   reply.className = 'squire-reply';
   paintAnswer(reply, turn.answer, turn.links);
+  if (!turn.writing) addSceneButtons(reply);
   el.append(asked, reply);
   return el;
 }
 
-const STREAM_LOCKED = '[data-action="disconnect"], [data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
+const STREAM_LOCKED = '[data-action="disconnect"], [data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"]';
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.${key}`);
 
@@ -145,6 +164,9 @@ function sourcesTooltip(list) {
   const hint = `<em>${escapeHtml(t('SourcesHint'))}</em>`;
   return list.length ? `${hint}<br>${list.map((s) => `• ${escapeHtml(s)}`).join('<br>')}` : hint;
 }
+
+/** Hover text for the model's name: what it is, and the token counts. */
+const modelTooltip = (usage) => [t('ModelHint'), usage && escapeHtml(usage), usage && `<em>${escapeHtml(t('UsageHint'))}</em>`].filter(Boolean).join('<br>');
 const world = () => game.world.id;
 
 /** The Claude conversation every question continues: { id, title }, or null. */
@@ -175,6 +197,7 @@ function transcriberRow(stt) {
   const known = ['stopped', 'loading', 'running', 'waiting', 'external'];
   return {
     managed: !!stt?.managed,
+    loading: state === 'loading' || state === 'waiting',
     label: game.i18n.localize(`SQUIRE.Assistant.Stt.State.${known.includes(state) ? state : 'stopped'}`),
     live: state === 'running' || state === 'external',
     canStart: state === 'stopped' || state === 'waiting',
@@ -202,6 +225,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       cancel: AssistantApp.#onCancel,
       save: AssistantApp.#onSave,
       copy: AssistantApp.#onCopy,
+      copyScene: AssistantApp.#onCopyScene,
+      showOptions: AssistantApp.#onShowOptions,
+      showPacks: AssistantApp.#onShowPacks,
+      closeSheet: AssistantApp.#onCloseSheet,
       newConversation: AssistantApp.#onNewConversation,
       copyConversation: AssistantApp.#onCopyConversation,
       bringIn: AssistantApp.#onBringIn,
@@ -238,6 +265,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #summaryDraft = null;
   #busy = false;
   #summarising = false;
+  /** What covers the answer, opened from the window's menu: 'options', 'packs' or null. */
+  #sheet = null;
   #usage = { sent: 0, received: 0, session: 0 };
   #linesFollow = true;
   #linesScroll = 0;
@@ -245,6 +274,16 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #conversations = [];
   /** The conversation the GM was told is open elsewhere, so nothing is saved in it. */
   #unsaved = null;
+
+  /** What a session needs once goes in the header menu, before Foundry's own entries. */
+  _getHeaderControls() {
+    return [
+      { icon: 'fa-solid fa-flag-checkered', label: 'SQUIRE.Assistant.EndSession', action: 'endSession', visible: () => !this.#streaming && !this.#summarising && this.#summaryDraft === null },
+      { icon: 'fa-solid fa-sliders', label: 'SQUIRE.Assistant.Options', action: 'showOptions' },
+      { icon: 'fa-solid fa-book-atlas', label: 'SQUIRE.Assistant.Sources', action: 'showPacks' },
+      ...super._getHeaderControls(),
+    ];
+  }
 
   async _prepareContext() {
     const status = this.#status;
@@ -268,7 +307,9 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       streaming: this.#streaming,
       busy: this.#busy,
       summarising: this.#summarising,
-      usage: formatUsage(this.#usage),
+      modelTooltip: modelTooltip(formatUsage(this.#usage)),
+      showOptions: this.#sheet === 'options',
+      showPacks: this.#sheet === 'packs',
       sources: last?.sources ?? '',
       sourcesTooltip: sourcesTooltip(last?.sourceList ?? []),
       deep: this.#depth === 'deep',
@@ -399,7 +440,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #lockForStream(on) {
     const el = this.element;
     if (!el) return;
-    for (const b of el.querySelectorAll(STREAM_LOCKED)) b.disabled = on || (this.#summarising && b.dataset.action === 'endSession');
+    for (const b of el.querySelectorAll(STREAM_LOCKED)) b.disabled = on;
     el.querySelector('[data-action="cancel"]')?.classList.toggle('hidden', !on);
   }
 
@@ -415,7 +456,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     el.replaceChildren(...turns.map(turnElement));
     if (at === null) this.#showLatest();
     else el.scrollTop = at;
-    for (const b of this.element.querySelectorAll('[data-action="newConversation"], [data-action="copyConversation"]')) b.classList.toggle('hidden', !turns.length);
+    for (const b of this.element.querySelectorAll('.squire-when-asked')) b.classList.toggle('hidden', !turns.length);
     const box = this.element.querySelector('textarea[name="question"]');
     if (box) box.placeholder = t(turns.length ? 'FollowUpPlaceholder' : 'AskPlaceholder');
   }
@@ -454,10 +495,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     el.classList.toggle('local', !!by?.local);
   }
 
-  /** Writes the usage readout in place (no re-render). */
+  /** Writes the usage readout (hover text of the model's name) in place (no re-render). */
   #paintUsage() {
-    const el = this.element?.querySelector('.squire-usage');
-    if (el) el.textContent = formatUsage(this.#usage);
+    const el = this.element?.querySelector('.squire-model');
+    if (el) el.dataset.tooltipHtml = modelTooltip(formatUsage(this.#usage));
   }
 
   /** Writes the sources line (what was sent with the last ask) in place. */
@@ -487,7 +528,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const conversation = connected()?.id;
     const earlier = quick ? [] : before;
     const history = historyFor(turnsToSend(earlier, conversation));
-    const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [] };
+    const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [], writing: true };
     turns = [...earlier, turn];
     const typed = this.#question;
     this.#setQuestion('');
@@ -539,6 +580,9 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     } finally {
       if (this.#controller === controller) this.#controller = null;
       this.#streaming = false;
+      turn.writing = false;
+      const reply = turns.at(-1) === turn && this.#answerEl()?.querySelector('.squire-turn:last-child .squire-reply');
+      if (reply) addSceneButtons(reply);
       // Nothing came back (error or cancelled early): the conversation and the question are as before.
       if (!turn.answer.trim() && turns.includes(turn)) {
         turns = before;
@@ -687,6 +731,33 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (text) await game.clipboard.copyPlainText(text);
   }
 
+  /** Copies one passage for the players, without the notes around it. */
+  static async #onCopyScene(event, target) {
+    const turn = turns[[...(this.#answerEl()?.children ?? [])].indexOf(target.closest('.squire-turn'))];
+    const text = sceneTexts(turn?.answer)[Number(target.dataset.scene)];
+    if (!text) return;
+    await game.clipboard.copyPlainText(text);
+    ui.notifications.info(t('SceneCopied'));
+  }
+
+  /** Opens one of the menu's panels over the answer; the same entry again closes it. */
+  #toggleSheet(name) {
+    this.#sheet = this.#sheet === name ? null : name;
+    this.render({ parts: ['main'] });
+  }
+
+  static #onShowOptions() {
+    this.#toggleSheet('options');
+  }
+
+  static #onShowPacks() {
+    this.#toggleSheet('packs');
+  }
+
+  static #onCloseSheet() {
+    this.#toggleSheet(null);
+  }
+
   /** Starts over with an empty conversation; the transcript stays. */
   static #onNewConversation() {
     if (this.#streaming) return;
@@ -738,7 +809,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static async #onEndSession() {
     // Ignore repeat clicks while a summary (or another bot call) is running.
-    if (this.#summarising || this.#busy) return;
+    if (this.#summarising || this.#busy || this.#streaming) return;
     this.#summarising = true;
     this.render({ parts: ['main'] });
     try {
@@ -811,7 +882,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #onSavePacks() {
     const packs = [...this.element.querySelectorAll('input[name^="pack."]')].filter((i) => i.checked).map((i) => i.name.slice(5));
     await setSetting('assistantPacks', packs);
-    ui.notifications.info(t('Saved'));
+    ui.notifications.info(t('PacksSaved'));
+    this.#toggleSheet(null);
   }
 }
 

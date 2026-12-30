@@ -187,6 +187,24 @@ export function answerBlocks(text) {
   return blocks;
 }
 
+/** The text of each passage for the players (runs of "> " lines), in the order answerBlocks shows them. */
+export function sceneTexts(text) {
+  const scenes = [];
+  let open = null;
+  for (const line of plainAnswer(text).split(/\r?\n/)) {
+    const quoted = /^\s*>/.test(line);
+    const said = line.replace(/^\s*>\s?/, '').trimEnd();
+    const blank = !said.trim() || /^\s*-{3,}\s*$/.test(said);
+    if (blank) open?.push('');
+    else if (!quoted) open = null;
+    else {
+      if (!open) scenes.push(open = []);
+      open.push(said);
+    }
+  }
+  return scenes.map((lines) => lines.join('\n').replace(/\n{3,}/g, '\n\n').trim());
+}
+
 /** Splits each part at its [[link]] markers; link pieces keep the part's kind and gain a ref. */
 function linkParts(parts) {
   return parts.flatMap((p) => splitLinks(p.text).filter((s) => s.text).map((s) => (s.ref ? { kind: p.kind, text: s.text, ref: s.ref } : { kind: p.kind, text: s.text })));

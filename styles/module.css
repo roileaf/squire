@@ -399,24 +399,29 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   --sq-line: color-mix(in srgb, currentColor 18%, transparent);
   --sq-muted: color-mix(in srgb, currentColor 60%, transparent);
   --sq-radius: 8px;
+  --sq-sheet: #17151f;
 }
+.squire-assistant.theme-light { --sq-sheet: #f3efe4; }
 .squire-assistant .window-content {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.75rem;
+  gap: 0.45rem;
+  padding: 0.55rem;
 }
 .squire-assistant .squire-assistant-status,
 .squire-assistant .squire-assistant-main {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.45rem;
 }
 .squire-assistant .squire-assistant-status:empty { display: none; }
+/* only the answer gives up space; a window too short for the rest scrolls */
 .squire-assistant .squire-assistant-main {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
 }
+.squire-assistant .squire-assistant-main > * { flex: none; }
 .squire-assistant .squire-spacer { flex: 1; }
 .squire-assistant .hidden { display: none !important; }
 .squire-assistant button { margin: 0; }
@@ -426,8 +431,8 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-statusbar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.45rem 0.6rem;
+  gap: 0.4rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.6rem;
   border: 1px solid var(--sq-line);
   border-radius: var(--sq-radius);
   background: var(--sq-surface);
@@ -439,7 +444,17 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.squire-assistant .squire-statusbar select { flex: 0 1 45%; min-width: 0; }
+.squire-assistant .squire-statusbar select { flex: 1; min-width: 0; }
+/* the transcriber: its state, then what can be done with it */
+.squire-assistant .squire-stt {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 0.4rem;
+  border-inline-start: 1px solid var(--sq-line);
+}
+.squire-assistant .squire-stt-state { padding: 0 0.25rem; color: var(--sq-muted); }
+.squire-assistant .squire-stt.live .squire-stt-state { color: #3fb950; }
 .squire-assistant .squire-dot {
   flex: none;
   width: 0.55rem;
@@ -477,8 +492,8 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-callout-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
 .squire-assistant .squire-assistant-lines {
   margin: 0;
-  padding: 0.4rem 0.6rem;
-  max-height: 6rem;
+  padding: 0.3rem 0.6rem;
+  max-height: 3.8rem;
   overflow-y: auto;
   list-style: none;
   border-radius: var(--sq-radius);
@@ -504,8 +519,8 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 }
 .squire-assistant .squire-composer textarea {
   resize: none;
-  min-height: 3.4rem;
-  padding: 0.6rem 0.7rem;
+  min-height: 2.9rem;
+  padding: 0.45rem 0.7rem;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -516,8 +531,8 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-composer-bar {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem;
+  gap: 0.35rem;
+  padding: 0.3rem;
   border-top: 1px solid var(--sq-line);
 }
 .squire-assistant .squire-composer-bar button { flex: none; width: auto; }
@@ -551,7 +566,7 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   border-color: var(--sq-accent);
   color: var(--sq-accent);
 }
-/* one row of quick prompts; each shrinks to fit and shows its full text on hover */
+/* one row of quick prompts, in short; the full text shows on hover */
 .squire-assistant .squire-quick {
   display: flex;
   gap: 0.3rem;
@@ -578,43 +593,39 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-model.local { border-style: dashed; }
 
 /* answer */
-.squire-assistant .squire-answer-panel {
-  flex: 1;
-  min-height: 9rem;
+.squire-assistant .squire-assistant-main > .squire-answer-panel {
+  position: relative;
+  flex: 1 0 7rem;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--sq-line);
   border-radius: var(--sq-radius);
   overflow: hidden;
 }
-.squire-assistant .squire-panel-head {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
-  border-bottom: 1px solid var(--sq-line);
-  background: var(--sq-surface);
-  font-size: var(--font-size-12, 0.8rem);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--sq-muted);
-}
-/* bring in, copy or restart the conversation; each button shrinks to fit */
-.squire-assistant .squire-thread-bar {
-  display: flex;
-  gap: 0.3rem;
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--sq-line);
-}
-.squire-assistant .squire-thread-bar .squire-chip {
-  flex: 0 1 auto;
+/* the Claude conversation, and what can be done with the answers */
+.squire-assistant .squire-topbar { display: flex; align-items: center; gap: 0.15rem; }
+.squire-assistant .squire-topbar select {
+  flex: 1;
   min-width: 0;
-  display: block;
-  padding: 0 0.6rem;
-  overflow: hidden;
+  margin-inline-end: 0.2rem;
   text-overflow: ellipsis;
 }
+.squire-assistant .squire-topbar select.active { border-color: var(--sq-accent); }
+/* options or compendiums, over the answer */
+.squire-assistant .squire-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.5rem 0.7rem;
+  overflow-y: auto;
+  background: var(--sq-sheet);
+}
+.squire-assistant .squire-sheet > * { flex: none; }
+.squire-assistant .squire-sheet header { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; }
+.squire-assistant .squire-sheet header span { flex: 1; }
 .squire-assistant .squire-icon {
   flex: none;
   width: 1.8rem;
@@ -639,18 +650,6 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.squire-assistant .squire-panel-head > span:first-child { flex: none; }
-.squire-assistant .squire-usage {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-inline-end: 0.3rem;
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .squire-assistant .squire-icon:hover { background: var(--sq-surface-2); }
 .squire-assistant .squire-answer {
@@ -739,7 +738,10 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   font-style: italic;
   font-size: 0.92em;
 }
-.squire-assistant .squire-speech { font-weight: 600; }
+.squire-assistant .squire-speech { font-weight: 500; }
+/* in a passage the speech stands out by being brighter than the telling */
+.squire-assistant .squire-passage span:not([class]) { color: color-mix(in srgb, currentColor 78%, transparent); }
+.squire-assistant .squire-reply .squire-copy-scene { display: block; margin: 0 0 0.8rem; margin-inline-start: auto; user-select: none; }
 .squire-assistant .squire-answer p.squire-say {
   padding: 0.35rem 0.6rem;
   border-inline-start: 3px solid var(--sq-line);
@@ -789,34 +791,14 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   font-style: italic;
 }
 
-/* footer */
-.squire-assistant .squire-end {
-  height: 2rem;
-  border: 1px dashed var(--sq-line);
-  border-radius: var(--sq-radius);
-  background: transparent;
-  color: var(--sq-muted);
-}
-.squire-assistant .squire-end:hover:not(:disabled) { color: inherit; background: var(--sq-surface); }
-.squire-assistant .squire-end-wrap { display: flex; flex-direction: column; gap: 0.3rem; }
-.squire-assistant .squire-end.busy { width: 100%; cursor: progress; color: inherit; border-style: solid; }
+/* session summary */
+.squire-assistant .squire-summarising { display: flex; flex-direction: column; gap: 0.3rem; color: var(--sq-muted); }
 .squire-assistant .squire-assistant-summary {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
 }
 .squire-assistant .squire-assistant-summary textarea { border-radius: var(--sq-radius); unicode-bidi: plaintext; }
-.squire-assistant .squire-assistant-sources {
-  border: 1px solid var(--sq-line);
-  border-radius: var(--sq-radius);
-  padding: 0.4rem 0.6rem;
-}
-.squire-assistant .squire-assistant-sources summary {
-  cursor: pointer;
-  color: var(--sq-muted);
-  font-size: var(--font-size-13, 0.85rem);
-}
-.squire-assistant .squire-assistant-sources[open] summary { margin-bottom: 0.4rem; }
 .squire-assistant .squire-local {
   display: flex;
   align-items: center;
@@ -830,21 +812,6 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-local.disabled { opacity: 0.5; }
 .squire-assistant .squire-lang { margin-bottom: 0.3rem; }
 
-/* the Claude conversation being continued */
-.squire-assistant .squire-connected {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.5rem 0;
-}
-.squire-assistant .squire-connected span { flex: none; }
-.squire-assistant .squire-connected select {
-  flex: 1;
-  min-width: 0;
-  text-overflow: ellipsis;
-}
-.squire-assistant .squire-connected.active select { border-color: var(--sq-accent, currentColor); }
-
 /* pinned context */
 .squire-assistant .squire-pins {
   display: flex;
@@ -852,11 +819,6 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   gap: 0.3rem;
   padding: 0.4rem 0.5rem 0;
 }
-.squire-assistant .squire-pins-hint {
-  font-size: var(--font-size-12, 0.8rem);
-  color: var(--sq-muted);
-}
-.squire-assistant .squire-pins-hint i { margin-inline-end: 0.3rem; }
 .squire-assistant .squire-pin {
   display: inline-flex;
   align-items: center;
@@ -899,10 +861,10 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  max-height: 10rem;
   overflow-y: auto;
   margin-bottom: 0.4rem;
 }
+.squire-assistant .squire-sheet .squire-assistant-packs { flex: 1; min-height: 4rem; }
 .squire-assistant .squire-pack { display: flex; align-items: center; gap: 0.4rem; }
 
 /* Journal pages: a line that starts in Hebrew or Arabic reads right to left, so English words in it stay in

@@ -1,60 +1,58 @@
 <section class="squire-assistant-main">
-  <div class="squire-composer">
+  <div class="squire-topbar">
     {{#if conversations.length}}
-    <label class="squire-connected{{#if connected}} active{{/if}}" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ConnectedHint"}}">
-      <span>{{localize "SQUIRE.Assistant.BringIn.Picker"}}</span>
-      <select name="conversation" dir="auto">
-        <option value="">{{localize "SQUIRE.Assistant.BringIn.PickerNone"}}</option>
-        {{#each conversations}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{title}}</option>{{/each}}
-      </select>
-    </label>
+    <select name="conversation" dir="auto" class="{{#if connected}}active{{/if}}" aria-label="{{localize "SQUIRE.Assistant.BringIn.Picker"}}" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ConnectedHint"}}">
+      <option value="">{{localize "SQUIRE.Assistant.BringIn.PickerNone"}}</option>
+      {{#each conversations}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{title}}</option>{{/each}}
+    </select>
+    <button type="button" class="squire-icon" data-action="bringIn" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ButtonHint"}}" aria-label="{{localize "SQUIRE.Assistant.BringIn.ButtonHint"}}"><i class="fa-solid fa-file-import"></i></button>
+    {{else}}
+    <button type="button" class="squire-chip" data-action="bringIn" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ButtonHint"}}"><i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Button"}}</button>
+    <span class="squire-spacer"></span>
     {{/if}}
-    <div class="squire-pins{{#unless pins.length}} empty{{/unless}}">
-      {{#each pins}}
-      <span class="squire-pin" data-tooltip="{{kind}}"><i class="fa-solid {{#if (eq kind "Actor")}}fa-user{{else}}fa-book-open{{/if}}"></i><span>{{name}}</span><button type="button" data-action="unpin" data-uuid="{{uuid}}" aria-label="{{localize "SQUIRE.Assistant.Pins.Remove"}}"><i class="fa-solid fa-xmark"></i></button></span>
-      {{else}}
-      <span class="squire-pins-hint"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Hint"}}</span>
-      {{/each}}
-    </div>
-    <textarea name="question" rows="2" placeholder="{{localize "SQUIRE.Assistant.AskPlaceholder"}}">{{question}}</textarea>
-    <div class="squire-composer-bar">
-      <button type="button" data-action="depth" class="squire-chip squire-depth{{#if deep}} active{{/if}}" data-tooltip="{{#if deep}}{{localize "SQUIRE.Assistant.Deep"}}{{else}}{{localize "SQUIRE.Assistant.Fast"}}{{/if}}">
-        {{#if deep}}<i class="fa-solid fa-brain"></i> {{localize "SQUIRE.Assistant.Deep"}}{{else}}<i class="fa-solid fa-bolt"></i> {{localize "SQUIRE.Assistant.Fast"}}{{/if}}
-      </button>
-      <button type="button" data-action="pinSelected" class="squire-chip" data-tooltip="{{localize "SQUIRE.Assistant.Pins.SelectedHint"}}"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Selected"}}</button>
-      <span class="squire-spacer"></span>
-      <button type="button" data-action="cancel" class="squire-cancel hidden"><i class="fa-solid fa-xmark"></i> {{localize "SQUIRE.Assistant.Cancel"}}</button>
-      <button type="button" data-action="ask" class="squire-primary"><i class="fa-solid fa-paper-plane"></i> {{localize "SQUIRE.Assistant.Ask"}}</button>
-    </div>
-  </div>
-
-  <div class="squire-quick">
-    <button type="button" class="squire-chip" data-action="quick" data-quick="npc" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Npc"}}"><i class="fa-solid fa-comment-dots"></i> {{localize "SQUIRE.Assistant.Quick.Npc"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="here" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Here"}}"><i class="fa-solid fa-eye"></i> {{localize "SQUIRE.Assistant.Quick.Here"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="next" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Next"}}"><i class="fa-solid fa-forward"></i> {{localize "SQUIRE.Assistant.Quick.Next"}}</button>
-    <button type="button" class="squire-chip" data-action="quick" data-quick="name" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Name"}}"><i class="fa-solid fa-signature"></i> {{localize "SQUIRE.Assistant.Quick.Name"}}</button>
+    <button type="button" class="squire-icon squire-when-asked{{#unless hasTurns}} hidden{{/unless}}" data-action="newConversation" data-tooltip="{{localize "SQUIRE.Assistant.NewConversationHint"}}" aria-label="{{localize "SQUIRE.Assistant.NewConversationHint"}}"><i class="fa-solid fa-plus"></i></button>
+    <button type="button" class="squire-icon squire-when-asked{{#unless hasTurns}} hidden{{/unless}}" data-action="copyConversation" data-tooltip="{{localize "SQUIRE.Assistant.CopyConversationHint"}}" aria-label="{{localize "SQUIRE.Assistant.CopyConversationHint"}}"><i class="fa-solid fa-clipboard-list"></i></button>
+    <button type="button" class="squire-icon squire-when-asked{{#unless hasTurns}} hidden{{/unless}}" data-action="save" data-tooltip="{{localize "SQUIRE.Assistant.Save"}}" aria-label="{{localize "SQUIRE.Assistant.Save"}}"><i class="fa-solid fa-bookmark"></i></button>
+    <button type="button" class="squire-icon squire-when-asked{{#unless hasTurns}} hidden{{/unless}}" data-action="copy" data-tooltip="{{localize "SQUIRE.Assistant.Copy"}}" aria-label="{{localize "SQUIRE.Assistant.Copy"}}"><i class="fa-solid fa-copy"></i></button>
   </div>
 
   <div class="squire-answer-panel">
-    <header class="squire-panel-head">
-      <span><i class="fa-solid fa-scroll"></i> {{localize "SQUIRE.Assistant.Conversation"}}</span>
-      <span class="squire-model{{#unless model}} hidden{{/unless}}" data-tooltip="{{localize "SQUIRE.Assistant.ModelHint"}}">{{model}}</span>
-      <span class="squire-spacer"></span>
-      <span class="squire-usage" data-tooltip="{{localize "SQUIRE.Assistant.UsageHint"}}">{{usage}}</span>
-      <button type="button" class="squire-icon" data-action="save" data-tooltip="{{localize "SQUIRE.Assistant.Save"}}" aria-label="{{localize "SQUIRE.Assistant.Save"}}"><i class="fa-solid fa-bookmark"></i></button>
-      <button type="button" class="squire-icon" data-action="copy" data-tooltip="{{localize "SQUIRE.Assistant.Copy"}}" aria-label="{{localize "SQUIRE.Assistant.Copy"}}"><i class="fa-solid fa-copy"></i></button>
-    </header>
-    <div class="squire-thread-bar">
-      <button type="button" class="squire-chip" data-action="bringIn" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ButtonHint"}}"><i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Button"}}</button>
-      <button type="button" class="squire-chip{{#unless hasTurns}} hidden{{/unless}}" data-action="copyConversation" data-tooltip="{{localize "SQUIRE.Assistant.CopyConversationHint"}}"><i class="fa-solid fa-copy"></i> {{localize "SQUIRE.Assistant.CopyConversation"}}</button>
-      <button type="button" class="squire-chip{{#unless hasTurns}} hidden{{/unless}}" data-action="newConversation" data-tooltip="{{localize "SQUIRE.Assistant.NewConversationHint"}}"><i class="fa-solid fa-plus"></i> {{localize "SQUIRE.Assistant.NewConversation"}}</button>
-    </div>
     <div class="squire-thinking hidden" role="status">
       <div class="squire-progress"></div>
       <span>{{localize "SQUIRE.Assistant.Thinking"}}</span>
     </div>
     <div class="squire-answer" dir="auto" data-empty="{{localize "SQUIRE.Assistant.Empty"}}"></div>
     <div class="squire-sources{{#unless sources}} hidden{{/unless}}" data-tooltip-html="{{sourcesTooltip}}" data-tooltip-direction="UP"><i class="fa-solid fa-book-open"></i><span dir="auto">{{sources}}</span></div>
+    {{#if showOptions}}
+    <div class="squire-sheet">
+      <header><i class="fa-solid fa-sliders"></i><span>{{localize "SQUIRE.Assistant.Options"}}</span><button type="button" class="squire-icon" data-action="closeSheet" data-tooltip="{{localize "SQUIRE.Assistant.CloseSheet"}}" aria-label="{{localize "SQUIRE.Assistant.CloseSheet"}}"><i class="fa-solid fa-xmark"></i></button></header>
+      <label class="squire-local squire-lang">
+        <span>{{localize "SQUIRE.Assistant.Language.Label"}}</span>
+        <select name="language">
+          {{#each languages}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </label>
+      {{#each local}}
+      <label class="squire-local{{#unless available}} disabled{{/unless}}" data-tooltip="{{#if available}}{{model}}{{else}}{{localize "SQUIRE.Assistant.Local.NotSetUp"}}{{/if}}">
+        <input type="checkbox" name="local.{{key}}" {{#if checked}}checked{{/if}} {{#unless available}}disabled{{/unless}}>
+        <span>{{localize label}}</span>
+        {{#if available}}<code>{{model}}</code>{{/if}}
+      </label>
+      {{/each}}
+      <p class="squire-local-hint">{{localize "SQUIRE.Assistant.Local.Hint"}}</p>
+    </div>
+    {{/if}}
+    {{#if showPacks}}
+    <div class="squire-sheet">
+      <header><i class="fa-solid fa-book-atlas"></i><span>{{localize "SQUIRE.Assistant.Sources"}}</span><button type="button" class="squire-icon" data-action="closeSheet" data-tooltip="{{localize "SQUIRE.Assistant.CloseSheet"}}" aria-label="{{localize "SQUIRE.Assistant.CloseSheet"}}"><i class="fa-solid fa-xmark"></i></button></header>
+      <div class="squire-assistant-packs">
+        {{#each packs}}
+        <label class="squire-pack"><input type="checkbox" name="pack.{{id}}" {{#if checked}}checked{{/if}}> {{label}}</label>
+        {{/each}}
+      </div>
+      <button type="button" data-action="savePacks"><i class="fa-solid fa-floppy-disk"></i> {{localize "SQUIRE.Assistant.SavePacks"}}</button>
+    </div>
+    {{/if}}
   </div>
 
   {{#if hasSummary}}
@@ -62,42 +60,38 @@
     <textarea name="summary" rows="8" dir="auto">{{summaryDraft}}</textarea>
     <button type="button" class="squire-primary" data-action="approveSummary"><i class="fa-solid fa-check"></i> {{localize "SQUIRE.Assistant.ApproveSummary"}}</button>
   </div>
-  {{else}}
-  {{#if summarising}}
-  <div class="squire-end-wrap">
-    <button type="button" class="squire-end busy" data-action="endSession" disabled aria-busy="true"><i class="fa-solid fa-spinner fa-spin"></i> {{localize "SQUIRE.Assistant.Summarising"}}</button>
+  {{else if summarising}}
+  <div class="squire-summarising" role="status">
+    <span><i class="fa-solid fa-spinner fa-spin"></i> {{localize "SQUIRE.Assistant.Summarising"}}</span>
     <div class="squire-progress"></div>
   </div>
-  {{else}}
-  <button type="button" class="squire-end" data-action="endSession"><i class="fa-solid fa-flag-checkered"></i> {{localize "SQUIRE.Assistant.EndSession"}}</button>
-  {{/if}}
   {{/if}}
 
-  <details class="squire-assistant-sources squire-assistant-local">
-    <summary><i class="fa-solid fa-sliders"></i> {{localize "SQUIRE.Assistant.Options"}}</summary>
-    <label class="squire-local squire-lang">
-      <span>{{localize "SQUIRE.Assistant.Language.Label"}}</span>
-      <select name="language">
-        {{#each languages}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
-      </select>
-    </label>
-    {{#each local}}
-    <label class="squire-local{{#unless available}} disabled{{/unless}}" data-tooltip="{{#if available}}{{model}}{{else}}{{localize "SQUIRE.Assistant.Local.NotSetUp"}}{{/if}}">
-      <input type="checkbox" name="local.{{key}}" {{#if checked}}checked{{/if}} {{#unless available}}disabled{{/unless}}>
-      <span>{{localize label}}</span>
-      {{#if available}}<code>{{model}}</code>{{/if}}
-    </label>
-    {{/each}}
-    <p class="squire-local-hint">{{localize "SQUIRE.Assistant.Local.Hint"}}</p>
-  </details>
+  <div class="squire-quick">
+    <button type="button" class="squire-chip" data-action="quick" data-quick="npc" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Npc"}}"><i class="fa-solid fa-comment-dots"></i> {{localize "SQUIRE.Assistant.Quick.NpcShort"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="here" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Here"}}"><i class="fa-solid fa-eye"></i> {{localize "SQUIRE.Assistant.Quick.HereShort"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="next" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Next"}}"><i class="fa-solid fa-forward"></i> {{localize "SQUIRE.Assistant.Quick.NextShort"}}</button>
+    <button type="button" class="squire-chip" data-action="quick" data-quick="name" data-tooltip="{{localize "SQUIRE.Assistant.Quick.Name"}}"><i class="fa-solid fa-signature"></i> {{localize "SQUIRE.Assistant.Quick.NameShort"}}</button>
+  </div>
 
-  <details class="squire-assistant-sources">
-    <summary><i class="fa-solid fa-book-atlas"></i> {{localize "SQUIRE.Assistant.Sources"}}</summary>
-    <div class="squire-assistant-packs">
-      {{#each packs}}
-      <label class="squire-pack"><input type="checkbox" name="pack.{{id}}" {{#if checked}}checked{{/if}}> {{label}}</label>
+  <div class="squire-composer">
+    {{#if pins.length}}
+    <div class="squire-pins">
+      {{#each pins}}
+      <span class="squire-pin" data-tooltip="{{kind}}"><i class="fa-solid {{#if (eq kind "Actor")}}fa-user{{else}}fa-book-open{{/if}}"></i><span>{{name}}</span><button type="button" data-action="unpin" data-uuid="{{uuid}}" aria-label="{{localize "SQUIRE.Assistant.Pins.Remove"}}"><i class="fa-solid fa-xmark"></i></button></span>
       {{/each}}
     </div>
-    <button type="button" data-action="savePacks"><i class="fa-solid fa-floppy-disk"></i> {{localize "SQUIRE.Assistant.SavePacks"}}</button>
-  </details>
+    {{/if}}
+    <textarea name="question" rows="2" placeholder="{{localize "SQUIRE.Assistant.AskPlaceholder"}}">{{question}}</textarea>
+    <div class="squire-composer-bar">
+      <button type="button" data-action="depth" class="squire-chip squire-depth{{#if deep}} active{{/if}}" data-tooltip="{{#if deep}}{{localize "SQUIRE.Assistant.Deep"}}{{else}}{{localize "SQUIRE.Assistant.Fast"}}{{/if}}">
+        {{#if deep}}<i class="fa-solid fa-brain"></i> {{localize "SQUIRE.Assistant.Deep"}}{{else}}<i class="fa-solid fa-bolt"></i> {{localize "SQUIRE.Assistant.Fast"}}{{/if}}
+      </button>
+      <button type="button" data-action="pinSelected" class="squire-chip" data-tooltip="{{localize "SQUIRE.Assistant.Pins.SelectedHint"}}"><i class="fa-solid fa-thumbtack"></i> {{localize "SQUIRE.Assistant.Pins.Selected"}}</button>
+      <span class="squire-model{{#unless model}} hidden{{/unless}}" data-tooltip-html="{{modelTooltip}}">{{model}}</span>
+      <span class="squire-spacer"></span>
+      <button type="button" data-action="cancel" class="squire-cancel hidden"><i class="fa-solid fa-xmark"></i> {{localize "SQUIRE.Assistant.Cancel"}}</button>
+      <button type="button" data-action="ask" class="squire-primary"><i class="fa-solid fa-paper-plane"></i> {{localize "SQUIRE.Assistant.Ask"}}</button>
+    </div>
+  </div>
 </section>
