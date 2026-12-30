@@ -205,6 +205,13 @@ export function sceneTexts(text) {
   return scenes.map((lines) => lines.join('\n').replace(/\n{3,}/g, '\n\n').trim());
 }
 
+/** Whether the window keeps scrolling down with the text being written, after a scroll from `from` to where `el` is now. */
+export function followsEnd(follow, from, el) {
+  const moved = el.scrollTop - from;
+  if (Math.abs(moved) <= 2) return follow;
+  return moved > 0 && nearBottom(el);
+}
+
 /** Splits each part at its [[link]] markers; link pieces keep the part's kind and gain a ref. */
 function linkParts(parts) {
   return parts.flatMap((p) => splitLinks(p.text).filter((s) => s.text).map((s) => (s.ref ? { kind: p.kind, text: s.text, ref: s.ref } : { kind: p.kind, text: s.text })));

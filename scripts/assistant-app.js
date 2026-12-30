@@ -6,7 +6,7 @@ import { conversationText, followUpQuery, historyFor, historyTokens } from './li
 import { conversationOptions, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
-import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts } from './lib/assistant-ui.js';
+import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts, followsEnd } from './lib/assistant-ui.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -256,7 +256,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #question = '';
   /** Where the GM scrolled the conversation to; null: show the latest question. */
   #threadScroll = null;
-  /** While an answer streams in: keep its question in view until the GM scrolls away. */
+  /** While an answer streams in: scroll down with the text, until the GM scrolls up. */
   #follow = true;
   #streaming = false;
   #controller = null;
@@ -461,11 +461,20 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (box) box.placeholder = t(turns.length ? 'FollowUpPlaceholder' : 'AskPlaceholder');
   }
 
-  /** A scroll the window did not make itself: the GM is reading somewhere else, so stay there. */
+  /** A scroll the window did not make itself: up means the GM is reading there, back at the bottom means go on following. */
   #noteScroll() {
-    const top = this.#answerEl()?.scrollTop ?? 0;
-    if (Math.abs(top - (this.#threadScroll ?? 0)) > 2) this.#follow = false;
-    this.#threadScroll = top;
+    const el = this.#answerEl();
+    if (!el) return;
+    this.#follow = followsEnd(this.#follow, this.#threadScroll ?? 0, el);
+    this.#threadScroll = el.scrollTop;
+  }
+
+  /** Scrolls to the end of the text, while following it. */
+  #followText() {
+    const el = this.#answerEl();
+    if (!el || !this.#follow) return;
+    el.scrollTop = el.scrollHeight;
+    this.#threadScroll = el.scrollTop;
   }
 
   /** Scrolls the latest question to the top, or as far as the text under it allows. */
@@ -571,7 +580,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
             // Text can arrive before the browser reports the GM's scroll, so look first.
             this.#noteScroll();
             paintAnswer(reply, turn.answer, turn.links);
-            if (this.#follow) this.#showLatest();
+            this.#followText();
           },
         },
       );
@@ -582,7 +591,11 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#streaming = false;
       turn.writing = false;
       const reply = turns.at(-1) === turn && this.#answerEl()?.querySelector('.squire-turn:last-child .squire-reply');
-      if (reply) addSceneButtons(reply);
+      if (reply) {
+        this.#noteScroll();
+        addSceneButtons(reply);
+        this.#followText();
+      }
       // Nothing came back (error or cancelled early): the conversation and the question are as before.
       if (!turn.answer.trim() && turns.includes(turn)) {
         turns = before;
