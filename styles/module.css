@@ -39,6 +39,47 @@
 .squire-setup .squire-bring-step strong { flex: 1; }
 .squire-setup .squire-bring-step button { flex: none; width: auto; margin: 0; }
 .squire-setup .squire-bring-step input { flex: 3; }
+.squire-setup .squire-claude-part {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 0.5rem 0;
+}
+.squire-setup .squire-claude-part :is(h3, p) { margin: 0; }
+.squire-setup .squire-claude-part h3 { flex: 1; font-size: var(--font-size-18, 1.15rem); }
+.squire-setup .squire-claude-part:empty { display: none; }
+.squire-setup .squire-claude-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.squire-setup .squire-claude-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0;
+}
+.squire-setup .squire-claude-row .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.squire-setup .squire-claude-row time { flex: none; opacity: 0.75; }
+.squire-setup .squire-claude-row button { flex: none; width: auto; margin: 0; }
+.squire-setup .squire-claude-preview {
+  flex: none;
+  max-height: 10rem;
+  margin: 0 0 0.3rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.squire-setup .squire-claude-preview p { margin: 0 0 0.4rem; }
 .squire-setup .squire-row-remove {
   width: 2rem;
   margin: 0;
@@ -764,6 +805,9 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
 .squire-assistant .squire-local code { font-size: var(--font-size-11, 0.7rem); color: var(--sq-muted); }
 .squire-assistant .squire-local.disabled { opacity: 0.5; }
 .squire-assistant .squire-lang { margin-bottom: 0.3rem; }
+
+/* the Claude conversation being continued */
+.squire-assistant .squire-connected { padding: 0.4rem 0.5rem 0; }
 
 /* pinned context */
 .squire-assistant .squire-pins {

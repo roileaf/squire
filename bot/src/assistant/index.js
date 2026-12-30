@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createTranscriber } from './stt.js';
 import { createSttProcess } from './stt-process.js';
 import { createLlm } from './llm.js';
+import { createConversations } from './conversations.js';
 import { openTranscript } from './transcript.js';
 import { createOptOutStore } from './optout.js';
 import { createAssistant } from './service.js';
@@ -40,6 +41,7 @@ export async function createAssistantRuntime({ env, client, dataDir }) {
     optOut: await createOptOutStore(dataDir),
     models: { fast: cfg.llm.fast, deep: cfg.llm.deep },
     fastLlm: cfg.fast ? { llm: createLlm(cfg.fast.llm), model: cfg.fast.model } : undefined,
+    conversations: cfg.claudeFolders.length ? createConversations({ folders: cfg.claudeFolders }) : undefined,
     summarizer: cfg.summary ? { llm: createLlm(cfg.summary.llm), model: cfg.summary.model, chunkChars: cfg.summary.chunkChars } : undefined,
   });
   // Not awaited: whisper takes ~25 s to load and the bot shouldn't wait for it.

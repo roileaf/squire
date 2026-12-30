@@ -1,33 +1,189 @@
-import { MODULE_ID } from './settings.js';
+import { MODULE_ID, getSetting } from './settings.js';
+import { botRequest } from './api.js';
 import { findChat, pinOf, saveChat } from './assistant-gather.js';
+import { chatText, matchChats, readExports } from './lib/claude-export.js';
+import { PINNED_SHARE, estimateTokens } from './lib/assistant-context.js';
 import { escapeHtml } from './lib/assistant-notes.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
-const t = (key) => game.i18n.localize(`SQUIRE.Assistant.BringIn.${key}`);
+const MAX_SHOWN = 50;
+const PREVIEW_MESSAGES = 6;
+const PREVIEW_CHARS = 700;
 
-/** GM window: paste a conversation (or its summary) from a Claude chat, to pin it in the live assistant. */
+const t = (key) => game.i18n.localize(`SQUIRE.Assistant.BringIn.${key}`);
+const format = (key, data) => game.i18n.format(`SQUIRE.Assistant.BringIn.${key}`, data);
+const template = (name) => ({ template: `modules/${MODULE_ID}/templates/${name}.hbs` });
+const day = (at) => (at ? new Date(at).toLocaleDateString() : '');
+const labelled = (messages) => messages.map((m) => ({ who: m.who === 'gm' ? t('You') : 'Claude', text: m.text }));
+
+/**
+ * GM window: continue a Claude Code conversation from the bot's computer, or bring in a copy of a
+ * Claude chat (from the account's data export, or pasted) that is saved as a journal page and pinned.
+ */
 export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: `${MODULE_ID}-bring-in`,
     tag: 'form',
     classes: ['squire-setup'],
-    window: { title: 'SQUIRE.Assistant.BringIn.Title', icon: 'fa-solid fa-file-import', resizable: true },
-    position: { width: 520, height: 'auto' },
+    window: { title: 'SQUIRE.Assistant.BringIn.Title', icon: 'fa-solid fa-comments', resizable: true },
+    position: { width: 560, height: 'auto' },
     // Closed by hand after saving: a "no" to replacing keeps the pasted text on screen.
     form: { handler: BringInApp.#onSubmit, closeOnSubmit: false, submitOnChange: false },
-    actions: { copyRequest: BringInApp.#onCopyRequest },
+    actions: {
+      copyRequest: BringInApp.#onCopyRequest,
+      refreshCode: BringInApp.#onRefreshCode,
+      previewCode: BringInApp.#onPreviewCode,
+      continueCode: BringInApp.#onContinueCode,
+      previewChat: BringInApp.#onPreviewChat,
+      openChat: BringInApp.#onOpenChat,
+    },
   };
 
-  static PARTS = { form: { template: `modules/${MODULE_ID}/templates/bring-in.hbs` } };
+  // Separate parts, so refreshing one never clears the text pasted in another.
+  static PARTS = {
+    code: template('claude-code'),
+    chat: template('claude-chat'),
+    chatList: template('claude-chat-list'),
+    form: template('bring-in'),
+  };
 
   #onDone;
+  #onConnect;
   #saving = false;
+  /** Code tab: { loading } | { error } | { configured, conversations }. */
+  #code = { loading: true };
+  #codePreview = null;
+  /** Chats of the export the GM chose; gone when the window closes. */
+  #chats = null;
+  #chatError = '';
+  #reading = false;
+  #query = '';
+  #chatPreview = null;
 
-  /** onDone gets the saved conversation as a pin. */
-  constructor({ onDone, ...options } = {}) {
+  /** onDone gets a saved conversation as a pin; onConnect gets { id, title } of one to continue. */
+  constructor({ onDone, onConnect, ...options } = {}) {
     super(options);
     this.#onDone = onDone;
+    this.#onConnect = onConnect;
+  }
+
+  async _prepareContext() {
+    const found = this.#chats ? matchChats(this.#chats, this.#query) : [];
+    const shown = found.slice(0, MAX_SHOWN);
+    return {
+      code: {
+        ...this.#code,
+        rows: (this.#code.conversations ?? []).map((c) => ({ ...c, date: day(c.at), preview: this.#codePreview?.id === c.id ? labelled(this.#codePreview.messages) : null })),
+      },
+      chat: {
+        loaded: !!this.#chats,
+        reading: this.#reading,
+        error: this.#chatError,
+        rows: shown.map((c) => ({
+          index: this.#chats.indexOf(c),
+          title: c.name,
+          date: day(c.at),
+          preview: this.#chatPreview === c ? labelled(c.messages.slice(-PREVIEW_MESSAGES).map((m) => ({ ...m, text: m.text.slice(0, PREVIEW_CHARS) }))) : null,
+        })),
+        more: found.length > shown.length ? format('ChatMore', { shown: shown.length, total: found.length }) : '',
+      },
+    };
+  }
+
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    this.#loadCode();
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    if (!options.parts?.includes('chat')) return;
+    const part = this.parts.chat;
+    part.querySelector('input[type="file"]')?.addEventListener('change', (e) => this.#readFiles([...(e.target.files ?? [])]));
+    const search = part.querySelector('input[type="search"]');
+    search?.addEventListener('input', () => {
+      this.#query = search.value;
+      this.#show('chatList');
+    });
+    // Enter would submit the paste form below.
+    search?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') e.preventDefault();
+    });
+  }
+
+  #show(...parts) {
+    if (this.rendered) return this.render({ parts });
+  }
+
+  async #loadCode() {
+    this.#code = { loading: true };
+    this.#codePreview = null;
+    this.#show('code');
+    try {
+      this.#code = await botRequest('GET', '/api/assistant/conversations');
+    } catch (err) {
+      this.#code = { error: err?.status === 404 ? t('CodeOld') : err?.message ?? String(err) };
+    }
+    this.#show('code');
+  }
+
+  async #readFiles(files) {
+    if (!files.length || this.#reading) return;
+    this.#reading = true;
+    this.#chats = null;
+    this.#chatPreview = null;
+    this.#chatError = '';
+    this.#query = '';
+    await this.#show('chat', 'chatList');
+    try {
+      this.#chats = await readExports(files);
+    } catch (err) {
+      this.#chatError = err?.code ? t(err.code) : String(err?.message ?? err);
+    }
+    this.#reading = false;
+    this.#show('chat', 'chatList');
+  }
+
+  static #onRefreshCode() {
+    this.#loadCode();
+  }
+
+  static async #onPreviewCode(event, target) {
+    const { id } = target.dataset;
+    if (this.#codePreview?.id === id) this.#codePreview = null;
+    else {
+      try {
+        const { messages } = await botRequest('GET', `/api/assistant/conversations/${encodeURIComponent(id)}`);
+        this.#codePreview = { id, messages };
+      } catch (err) {
+        return ui.notifications.error(`Squire: ${err?.message ?? err}`);
+      }
+    }
+    this.#show('code');
+  }
+
+  static async #onContinueCode(event, target) {
+    const c = this.#code.conversations?.find((x) => x.id === target.dataset.id);
+    if (!c) return;
+    await this.#onConnect?.({ id: c.id, title: c.title });
+    ui.notifications.info(format('Connected', { name: c.title }));
+    await this.close();
+  }
+
+  static #onPreviewChat(event, target) {
+    const chat = this.#chats?.[Number(target.dataset.index)];
+    this.#chatPreview = this.#chatPreview === chat ? null : chat;
+    this.#show('chatList');
+  }
+
+  static async #onOpenChat(event, target) {
+    const chat = this.#chats?.[Number(target.dataset.index)];
+    if (!chat) return;
+    const text = chatText(chat.messages);
+    if (!(await this.#save(chat.name, text))) return;
+    // Pinned text gets a share of the budget; a longer chat is searched for each question.
+    if (estimateTokens(text) > (Number(getSetting('assistantBudget')) || 15000) * PINNED_SHARE) ui.notifications.warn(t('ChatLong'));
   }
 
   static async #onCopyRequest() {
@@ -39,24 +195,31 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const name = String(formData.object.name ?? '').trim();
     const text = String(formData.object.text ?? '').trim();
     if (!name || !text) return ui.notifications.warn(t('Missing'));
-    if (this.#saving) return;
+    await this.#save(name, text);
+  }
+
+  /** Saves, pins and closes; false when the GM kept the old one or it failed. */
+  async #save(name, text) {
+    if (this.#saving) return false;
     this.#saving = true;
     try {
       const existing = findChat(name);
       if (existing) {
         const ok = await DialogV2.confirm({
           window: { title: t('ReplaceTitle') },
-          content: `<p>${escapeHtml(game.i18n.format('SQUIRE.Assistant.BringIn.ReplaceConfirm', { name: existing.name }))}</p>`,
+          content: `<p>${escapeHtml(format('ReplaceConfirm', { name: existing.name }))}</p>`,
           rejectClose: false,
         });
-        if (!ok) return;
+        if (!ok) return false;
       }
       const page = await saveChat(name, text);
       await this.#onDone?.(pinOf(page));
       ui.notifications.info(t('Done'));
       await this.close();
+      return true;
     } catch (err) {
       ui.notifications.error(`Squire: ${err?.message ?? err}`);
+      return false;
     } finally {
       this.#saving = false;
     }

@@ -1,0 +1,16 @@
+<section class="squire-claude-part">{{#if chat.loaded}}
+  <div class="squire-claude-list">
+    {{#each chat.rows}}
+    <div class="squire-claude-row">
+      <span class="name" dir="auto" data-tooltip="{{title}}">{{title}}</span>
+      <time>{{date}}</time>
+      <button type="button" data-action="previewChat" data-index="{{index}}" aria-expanded="{{#if preview}}true{{else}}false{{/if}}">{{localize "SQUIRE.Assistant.BringIn.Preview"}}</button>
+      <button type="button" data-action="openChat" data-index="{{index}}"><i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Open"}}</button>
+    </div>
+    {{#if preview}}<blockquote class="squire-claude-preview">{{#each preview}}<p dir="auto"><strong>{{who}}:</strong> {{text}}</p>{{/each}}</blockquote>{{/if}}
+    {{else}}
+    <p class="hint">{{localize "SQUIRE.Assistant.BringIn.ChatNone"}}</p>
+    {{/each}}
+  </div>
+  {{#if chat.more}}<p class="hint">{{chat.more}}</p>{{/if}}
+{{/if}}</section>

@@ -38,6 +38,13 @@ if (mode === 'hang') {
     } else if (mode === 'auth-fail') {
       process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key. Please run /login' }) + '\n');
       process.exitCode = 1;
+    } else if (mode === 'usage') {
+      const usage = { input_tokens: 2, cache_creation_input_tokens: 400, cache_read_input_tokens: 4000 };
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { usage } } }) + '\n');
+      process.stdout.write(delta('ok') + '\n');
+    } else if (mode === 'gone') {
+      process.stderr.write('No conversation found with session ID: x\n');
+      process.exitCode = 1;
     } else if (mode === 'too-long') {
       process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Prompt is too long: 250000 tokens > 200000 maximum' }) + '\n');
       process.exitCode = 1;

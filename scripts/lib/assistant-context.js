@@ -10,7 +10,7 @@ const NOTES_SHARE = 0.4;
 const SCENE_SHARE = 0.15;
 const COMBAT_SHARE = 0.1;
 const TOKENS_SHARE = 0.1;
-const PINNED_SHARE = 0.3;
+export const PINNED_SHARE = 0.3;
 const RELEVANCE = 1 / 3;
 const MAX_PASSAGES = 6;
 

@@ -98,6 +98,10 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
     app.post(`/api/assistant/stt/${action}`, { preHandler: requireAuth }, guard(async () => assistant.sttControl(action)));
   }
 
+  // The GM's Claude Code conversations from the folders chosen in the bot's .env.
+  app.get('/api/assistant/conversations', { preHandler: requireAuth }, guard(async () => assistant.conversations()));
+  app.get('/api/assistant/conversations/:id', { preHandler: requireAuth }, guard(async (req) => assistant.conversationPreview(req.params.id)));
+
   app.post('/api/assistant/summary', { preHandler: requireAuth }, guard(async (req, reply) => {
     const world = req.body?.world;
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
@@ -106,11 +110,13 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   }));
 
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
-    const { world, question, quick, target, depth, context, local, language, names, history } = req.body ?? {};
+    const { world, question, quick, target, depth, context, local, language, names, history, conversation } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
     if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
       return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
     }
+
+    if (conversation && !text(conversation, MAX_SHORT)) return bad(reply, 'conversation must be an id');
 
     const controller = new AbortController();
     let promptTokens = 0;
@@ -131,6 +137,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
         language: typeof language === 'string' && LANGUAGE.test(language) ? language : undefined,
         names: spellings(names),
         history: turns(history),
+        conversation: conversation || undefined,
         signal: controller.signal,
         onPrompt: (tokens, answeredBy) => {
           promptTokens = tokens;

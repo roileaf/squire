@@ -134,3 +134,14 @@ test('assistant config: Fast answers can use their own local model', () => {
   assert.equal(loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_FAST_LLM: 'openai', ASSISTANT_FAST_URL: 'http://lm:1/v1' }).fast.llm.url, 'http://lm:1/v1');
   assert.throws(() => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_FAST_LLM: 'gpt' }), /ASSISTANT_FAST_LLM/);
 });
+
+test('assistant config: the folders whose Claude conversations Foundry may continue', () => {
+  const at = (v, extra) => loadAssistantConfig({ ASSISTANT: 'on', ASSISTANT_CLAUDE_FOLDERS: v, ...extra }).claudeFolders;
+  const a = process.platform === 'win32' ? 'C:\\Games\\Kingmaker' : '/games/kingmaker';
+  const b = process.platform === 'win32' ? 'D:/Notes' : '/notes';
+  assert.deepEqual(at(undefined), []);
+  assert.deepEqual(at(` ${a} ; "${b}";`), [a, b]);
+  assert.throws(() => at('Kingmaker'), /ASSISTANT_CLAUDE_FOLDERS.*full path/);
+  // Only Claude Code can resume its conversations.
+  assert.deepEqual(at(a, { ASSISTANT_LLM: 'anthropic', ANTHROPIC_API_KEY: 'k' }), []);
+});

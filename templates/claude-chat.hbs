@@ -1,0 +1,8 @@
+<section class="squire-claude-part">
+  <h3>{{localize "SQUIRE.Assistant.BringIn.ChatTitle"}}</h3>
+  <p class="hint">{{localize "SQUIRE.Assistant.BringIn.ChatHint"}}</p>
+  <input type="file" multiple accept=".zip,.json" aria-label="{{localize "SQUIRE.Assistant.BringIn.ChatFile"}}" {{#if chat.reading}}disabled{{/if}}>
+  {{#if chat.reading}}<p class="squire-status">{{localize "SQUIRE.Assistant.BringIn.Loading"}}</p>{{/if}}
+  {{#if chat.error}}<p class="squire-status error">{{chat.error}}</p>{{/if}}
+  {{#if chat.loaded}}<input type="search" dir="auto" placeholder="{{localize "SQUIRE.Assistant.BringIn.ChatSearch"}}" aria-label="{{localize "SQUIRE.Assistant.BringIn.ChatSearch"}}">{{/if}}
+</section>

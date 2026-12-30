@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 const PROVIDERS = ['claude-code', 'anthropic', 'openai'];
 
 // Claude Code takes short aliases; the Anthropic Messages API needs full model ids.
@@ -31,6 +33,13 @@ function provider(value, fallback, name) {
   const p = String(value || fallback).trim();
   if (!PROVIDERS.includes(p)) throw new Error(`${name} must be ${PROVIDERS.join('|')}, got "${p}"`);
   return p;
+}
+
+/** ASSISTANT_CLAUDE_FOLDERS: full paths separated by ";" (quotes allowed). */
+function claudeFolders(value) {
+  const list = String(value || '').split(';').map((f) => f.trim().replace(/^"(.*)"$/, '$1').trim()).filter(Boolean);
+  for (const f of list) if (!path.isAbsolute(f)) throw new Error(`ASSISTANT_CLAUDE_FOLDERS: "${f}" is not a full path`);
+  return list;
 }
 
 /** Connection settings for one provider (no model choice). */
@@ -99,5 +108,7 @@ export function loadAssistantConfig(env = process.env) {
     llm,
     fast,
     summary,
+    // Folders whose Claude Code conversations the GM can continue in Foundry (none: the feature is off).
+    claudeFolders: p === 'claude-code' ? claudeFolders(env.ASSISTANT_CLAUDE_FOLDERS) : [],
   };
 }

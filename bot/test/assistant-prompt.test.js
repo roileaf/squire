@@ -341,3 +341,10 @@ test('without a conversation the prompt stays as it was', () => {
     assert.doesNotMatch(buildPrompt(args).volatile, /follow-up|conversation so far/i);
   }
 });
+
+test('in a resumed conversation the prompt says what the earlier messages are', () => {
+  const p = buildPrompt({ question: 'q', context, resumed: true });
+  assert.match(p.volatile, /earlier messages/i);
+  assert.ok(p.volatile.indexOf('earlier messages') < p.volatile.indexOf("## GM's request"));
+  assert.doesNotMatch(buildPrompt({ question: 'q', context }).volatile, /earlier messages/i);
+});

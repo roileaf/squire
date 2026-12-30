@@ -91,6 +91,8 @@ const conversation = (history) =>
     : '';
 const FOLLOW_UP_NOTE = '(This is a follow-up: take what "he", "that" or "more" refers to from the conversation so far, build on your last answer without repeating it, and answer about that rather than the latest table talk unless the GM asks about the scene.)';
 
+const RESUMED_NOTE = "(The game is on now. The earlier messages are the GM's own conversation with Claude about this campaign: use what was settled there as the campaign's facts, plans and style, and tell what was only an idea apart from what was decided. Do not carry on with its unfinished tasks. You have no files or tools here: just answer the GM's request below from what you know and what follows.)";
+
 const render = (sections) => sections.map((s) => `## ${s.title}\n${wrap(s.text)}`).join('\n\n');
 
 /**
@@ -187,7 +189,7 @@ function compactPrompt({ question, quick, target, sections, world, transcript, n
   };
 }
 
-export function buildPrompt({ question, quick, target, context, transcript, now, language, history, compact = false } = {}) {
+export function buildPrompt({ question, quick, target, context, transcript, now, language, history, resumed = false, compact = false } = {}) {
   const sections = Array.isArray(context?.sections) ? context.sections : [];
   const world = context?.world;
   if (compact) return compactPrompt({ question, quick, target, sections, world, transcript, now, language, history });
@@ -206,7 +208,7 @@ export function buildPrompt({ question, quick, target, context, transcript, now,
     request = `${request}\n\n${PRESET_NOTE}`;
   }
 
-  const volatileParts = [];
+  const volatileParts = resumed ? [RESUMED_NOTE] : [];
   const volatileBody = render(sections.filter((s) => !s.stable && !s.story));
   if (volatileBody) volatileParts.push(volatileBody);
   volatileParts.push(

@@ -1,0 +1,26 @@
+<section class="squire-claude-part">
+  <div class="squire-bring-step">
+    <h3>{{localize "SQUIRE.Assistant.BringIn.CodeTitle"}}</h3>
+    <button type="button" data-action="refreshCode" {{#if code.loading}}disabled{{/if}}><i class="fa-solid fa-rotate"></i> {{localize "SQUIRE.Assistant.BringIn.Refresh"}}</button>
+  </div>
+  {{#if code.loading}}
+  <p class="squire-status">{{localize "SQUIRE.Assistant.BringIn.Loading"}}</p>
+  {{else if code.error}}
+  <p class="squire-status error">{{code.error}}</p>
+  {{else if code.rows.length}}
+  <p class="hint">{{localize "SQUIRE.Assistant.BringIn.CodeHint"}}</p>
+  <div class="squire-claude-list">
+    {{#each code.rows}}
+    <div class="squire-claude-row">
+      <span class="name" dir="auto" data-tooltip="{{title}}">{{title}}</span>
+      <time>{{date}}</time>
+      <button type="button" data-action="previewCode" data-id="{{id}}" aria-expanded="{{#if preview}}true{{else}}false{{/if}}">{{localize "SQUIRE.Assistant.BringIn.Preview"}}</button>
+      <button type="button" data-action="continueCode" data-id="{{id}}"><i class="fa-solid fa-link"></i> {{localize "SQUIRE.Assistant.BringIn.Continue"}}</button>
+    </div>
+    {{#if preview}}<blockquote class="squire-claude-preview">{{#each preview}}<p dir="auto"><strong>{{who}}:</strong> {{text}}</p>{{/each}}</blockquote>{{/if}}
+    {{/each}}
+  </div>
+  {{else}}
+  <p class="hint">{{#if code.configured}}{{localize "SQUIRE.Assistant.BringIn.CodeNone"}}{{else}}{{localize "SQUIRE.Assistant.BringIn.CodeOff"}}{{/if}}</p>
+  {{/if}}
+</section>

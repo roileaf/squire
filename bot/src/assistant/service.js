@@ -132,7 +132,7 @@ const consentNotice = (worldTitle) =>
 
 const humans = (channel) => [...(channel?.members?.values?.() ?? [])].filter((m) => !m.user?.bot);
 
-export function createAssistant({ client, voice, makeDecoder, transcriber, sttProcess = null, llm, transcript, optOut, models, summarizer, fastLlm, now = Date.now }) {
+export function createAssistant({ client, voice, makeDecoder, transcriber, sttProcess = null, llm, transcript, optOut, models, summarizer, fastLlm, conversations, now = Date.now }) {
   let session = null; // { world, worldTitle, channel, connection, receiver }
 
   async function safe(fn) {
@@ -335,7 +335,10 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     transcript.clear(world);
   }
 
-  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names, history }) {
+  async function* ask({ world, question, quick, target, depth, context, signal, onPrompt, local = true, language, names, history, conversation }) {
+    if (conversation && !(await conversations?.has(conversation))) {
+      throw new AssistantError("That Claude conversation isn't available on the bot. Choose it again.", 404);
+    }
     const deep = depth === 'deep';
     const sinceMs = now() - (deep ? DEEP_WINDOW_MS : FAST_WINDOW_MS);
     const lines = respell(transcript.lines(world, { sinceMs }), names);
@@ -350,7 +353,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     // NPC roleplay is read aloud, so its prose quality matters more than speed: always the deep model.
     const useDeep = deep || quick === 'npc';
     // An optional Fast-tier provider (e.g. a local model) takes quick buttons and Fast questions.
-    const route = !useDeep && fastLlm && local ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
+    // A Claude conversation can only be continued by Claude.
+    const route = !useDeep && fastLlm && local && !conversation ? fastLlm : { llm, model: useDeep ? models.deep : models.fast };
     const prompt = buildPrompt({
       question,
       quick,
@@ -360,11 +364,27 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
       now: recent.length ? transcript.format(recent) : '',
       language,
       history,
+      resumed: !!conversation,
       // Small local models follow a short, task-first prompt far better than the full rule set.
       compact: route.llm.provider === 'openai',
     });
-    onPrompt?.(estimateTokens(prompt), { model: route.model, local: route === fastLlm });
-    yield* route.llm.ask({ ...prompt, model: route.model, signal });
+    const by = { model: route.model, local: route === fastLlm };
+    onPrompt?.(estimateTokens(prompt), by);
+    // The estimate can't see the conversation itself; Claude reports the real size before its first word.
+    const resume = conversation ? { resume: conversation, onUsage: (tokens) => onPrompt?.(tokens, by) } : {};
+    yield* route.llm.ask({ ...prompt, model: route.model, signal, ...resume });
+  }
+
+  /** The GM's Claude conversations that can be continued, and whether any folder was chosen for them. */
+  async function listConversations() {
+    return { configured: !!conversations, conversations: (await conversations?.list()) ?? [] };
+  }
+
+  /** The end of one of them. */
+  async function conversationPreview(id) {
+    const messages = await conversations?.preview(id);
+    if (!messages) throw new AssistantError("That Claude conversation isn't available on the bot.", 404);
+    return { messages };
   }
 
   async function summary(world, { local = true, names } = {}) {
@@ -437,5 +457,5 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     await transcript.flush?.();
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
+  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
 }

@@ -11,7 +11,7 @@ const VC = '333333333333333333';
 
 const VoiceConnectionStatus = { Ready: 'ready', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' };
 
-function setup({ entersState, members, summarizer, fastLlm, provider = 'fake', transcriber, sttProcess } = {}) {
+function setup({ entersState, members, summarizer, fastLlm, provider = 'fake', transcriber, sttProcess, conversations } = {}) {
   const nameGate = { wait: null };
   const sent = [];
   const presence = [];
@@ -87,6 +87,7 @@ function setup({ entersState, members, summarizer, fastLlm, provider = 'fake', t
     models: { fast: 'haiku', deep: 'sonnet' },
     summarizer,
     fastLlm,
+    conversations,
   });
   return { assistant, sent, presence, voice, connections, prompts, transcript, optSet, channel, unsub, gate, nameGate };
 }
@@ -900,4 +901,30 @@ test('ask puts the conversation so far in the prompt', async () => {
   await collect(assistant.ask({ world: 'w1', question: 'and why?', history: [{ question: 'Who is Oleg?', answer: 'A trapper.' }] }));
   assert.match(prompts[0].volatile, /GM: Who is Oleg\?/);
   assert.match(prompts[0].volatile, /You: A trapper\./);
+});
+
+test('a connected conversation is resumed on the main model, quick buttons and local settings included', async () => {
+  const local = { model: 'gemma', llm: { provider: 'openai', async *ask() { yield 'local'; } } };
+  const { assistant, prompts } = setup({ fastLlm: local, conversations: { has: async (id) => id === 'good', list: async () => [{ id: 'good' }], preview: async () => [] } });
+  const seen = [];
+  const out = await collect(assistant.ask({ world: 'w1', quick: 'next', conversation: 'good', onPrompt: (n, by) => seen.push([n, by.model, by.local]) }));
+  assert.equal(out, 'one two');
+  assert.equal(prompts[0].resume, 'good');
+  assert.equal(prompts[0].model, 'haiku');
+  assert.match(prompts[0].volatile, /earlier messages/i);
+  prompts[0].onUsage(90000);
+  assert.deepEqual(seen.at(-1), [90000, 'haiku', false]);
+  await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'bad' })), (e) => e.status === 404);
+  assert.equal(prompts.length, 1);
+  await collect(assistant.ask({ world: 'w1', question: 'q', local: false }));
+  assert.equal(prompts[1].resume, undefined);
+  assert.deepEqual(await assistant.conversations(), { configured: true, conversations: [{ id: 'good' }] });
+});
+
+test('without chosen folders no conversation can be listed, previewed or continued', async () => {
+  const { assistant, prompts } = setup();
+  assert.deepEqual(await assistant.conversations(), { configured: false, conversations: [] });
+  await assert.rejects(assistant.conversationPreview('x'), (e) => e.status === 404);
+  await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'x' })), (e) => e.status === 404);
+  assert.equal(prompts.length, 0);
 });

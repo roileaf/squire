@@ -304,3 +304,25 @@ test('ask passes the conversation so far, cleaned and capped', async () => {
   assert.ok(seen[3][5].answer.startsWith('8'));
   assert.ok(seen[3].every((t) => t.question.length <= 2000 && t.answer.length <= 6000));
 });
+
+test('conversation routes need auth, list and preview; ask passes the chosen id', async () => {
+  const seen = [];
+  const app = await server(fake({
+    conversations: async () => ({ configured: true, conversations: [{ id: 'a', title: 'T', at: 1 }] }),
+    conversationPreview: async (id) => { if (id !== 'a') throw new AssistantError('gone', 404); return { messages: [{ who: 'gm', text: 'hi' }] }; },
+    ask: async function* (a) { seen.push(a.conversation); yield 'x'; },
+  }));
+  const get = (url, headers = auth) => app.inject({ method: 'GET', url, headers });
+  assert.equal((await get('/api/assistant/conversations', {})).statusCode, 401);
+  assert.equal((await get('/api/assistant/conversations/a', {})).statusCode, 401);
+  assert.equal((await get('/api/assistant/conversations')).json().conversations[0].title, 'T');
+  assert.deepEqual((await get('/api/assistant/conversations/a')).json(), { messages: [{ who: 'gm', text: 'hi' }] });
+  assert.equal((await get('/api/assistant/conversations/b')).statusCode, 404);
+  const ask = (conversation) => app.inject({ method: 'POST', url: '/api/assistant/ask', headers: auth, payload: { world: 'A', question: 'q', conversation } });
+  await ask('a');
+  await ask(undefined);
+  await ask('');
+  // A malformed id is refused, never silently answered without the conversation.
+  assert.equal((await ask({ x: 1 })).statusCode, 400);
+  assert.deepEqual(seen, ['a', undefined, undefined]);
+});

@@ -13,10 +13,12 @@ export class AssistantError extends Error {
 const AUTH_RE = /not logged in|log ?in|authenticat|oauth|expired|setup-token|invalid api key/i;
 const ASK_MAX_TOKENS = 4096;
 const NOT_FOUND = 'Claude Code was not found. Install it on the bot machine or set CLAUDE_PATH.';
+const TOO_LONG = 'This Claude conversation is too long to continue here. Try Deep, or ask Claude in the Code tab to summarise it and start a new conversation from that.';
+const GONE = "That Claude conversation is no longer on the bot's computer. Choose it again.";
 const NOT_SIGNED_IN = 'Claude Code is not signed in or its sign-in expired. Run "claude setup-token" on the bot machine.';
 
 // Claude Code CLI, streaming. The prompt goes on stdin; never use a shell.
-async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stable, story, volatile, model, signal }) {
+async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stable, story, volatile, model, signal, resume, onUsage }) {
   const args = [
     ...claudeArgs,
     '-p', '--model', model,
@@ -24,6 +26,8 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
     '--no-session-persistence', '--tools', '',
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
     '--system-prompt', system,
+    // Continue a saved conversation; with no persistence the saved one stays exactly as it was.
+    ...(resume ? ['--resume', resume, '--fork-session'] : []),
   ];
   let child;
   try {
@@ -60,7 +64,10 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
     if (!trimmed) return;
     let msg;
     try { msg = JSON.parse(trimmed); } catch { return; }
-    if (msg?.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') {
+    if (msg?.type === 'stream_event' && msg.event?.type === 'message_start') {
+      const u = msg.event.message?.usage;
+      if (u) onUsage?.((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0));
+    } else if (msg?.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') {
       const text = msg.event.delta.text;
       if (text) { gotDelta = true; queue.push(text); }
     } else if (msg?.type === 'result' && typeof msg.result === 'string') {
@@ -107,6 +114,8 @@ async function* askClaudeCode({ claudePath, claudeArgs, spawn }, { system, stabl
     if (aborted) return;
     if (exitCode !== 0) {
       if (AUTH_RE.test(stderr) || AUTH_RE.test(resultText)) throw new AssistantError(NOT_SIGNED_IN, 503);
+      if (resume && /too long/i.test(`${stderr}${resultText}`)) throw new AssistantError(TOO_LONG, 413);
+      if (resume && /no conversation found/i.test(`${stderr}${resultText}`)) throw new AssistantError(GONE, 404);
       throw new AssistantError(`Claude Code failed (exit ${exitCode ?? exitSignal}).`, 502);
     }
     if (!gotDelta && resultText) yield resultText;

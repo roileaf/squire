@@ -1,5 +1,10 @@
 <section class="squire-assistant-main">
   <div class="squire-composer">
+    {{#if connected}}
+    <div class="squire-connected">
+      <span class="squire-pin" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.ConnectedHint"}}"><i class="fa-solid fa-link"></i><span dir="auto">{{connected.title}}</span><button type="button" data-action="disconnect" aria-label="{{localize "SQUIRE.Assistant.BringIn.Disconnect"}}"><i class="fa-solid fa-xmark"></i></button></span>
+    </div>
+    {{/if}}
     <div class="squire-pins{{#unless pins.length}} empty{{/unless}}">
       {{#each pins}}
       <span class="squire-pin" data-tooltip="{{kind}}"><i class="fa-solid {{#if (eq kind "Actor")}}fa-user{{else}}fa-book-open{{/if}}"></i><span>{{name}}</span><button type="button" data-action="unpin" data-uuid="{{uuid}}" aria-label="{{localize "SQUIRE.Assistant.Pins.Remove"}}"><i class="fa-solid fa-xmark"></i></button></span>

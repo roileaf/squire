@@ -101,7 +101,7 @@ function turnElement(turn) {
   return el;
 }
 
-const STREAM_LOCKED = '[data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
+const STREAM_LOCKED = '[data-action="disconnect"], [data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"], [data-action="endSession"]';
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.${key}`);
 
@@ -121,6 +121,12 @@ function sourcesTooltip(list) {
   return list.length ? `${hint}<br>${list.map((s) => `• ${escapeHtml(s)}`).join('<br>')}` : hint;
 }
 const world = () => game.world.id;
+
+/** The Claude conversation every question continues: { id, title }, or null. */
+const connected = () => {
+  const c = getSetting('assistantConversation');
+  return c?.id ? c : null;
+};
 
 /** Campaign names that help the transcriber spell them: PCs, tokens on the scene, places, NPCs, journals. */
 function listenVocabulary() {
@@ -178,6 +184,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       approveSummary: AssistantApp.#onApproveSummary,
       savePacks: AssistantApp.#onSavePacks,
       unpin: AssistantApp.#onUnpin,
+      disconnect: AssistantApp.#onDisconnect,
       pinSelected: AssistantApp.#onPinSelected,
     },
   };
@@ -239,6 +246,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       summaryDraft: this.#summaryDraft,
       hasSummary: this.#summaryDraft !== null,
       packs,
+      connected: connected(),
       pins: getSetting('assistantPinned') ?? [],
       languages: ANSWER_LANGUAGES.map(([value, label]) => ({ value, label: value ? label : t('Language.Auto'), selected: value === (getSetting('assistantLanguage') ?? '') })),
       local: localOptions(status, getSetting('assistantLocal')).map((o) => ({ ...o, label: `SQUIRE.Assistant.Local.${{ summary: 'Summary', fast: 'Fast', typed: 'Typed' }[o.key]}` })),
@@ -441,6 +449,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const controller = new AbortController();
     this.#controller = controller;
     const before = turns;
+    const conversation = connected()?.id;
     const earlier = quick ? [] : before;
     const history = historyFor(earlier);
     const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [] };
@@ -468,7 +477,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (controller.signal.aborted) return;
       await botStream(
         '/api/assistant/ask',
-        { world: world(), question, quick, target, history, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined, names: spellings() },
+        { world: world(), question, quick, target, history, conversation, depth: this.#depth, context, local: askLocal(getSetting('assistantLocal'), quick), language: getSetting('assistantLanguage') || undefined, names: spellings() },
         {
           signal: controller.signal,
           onResponse: (res) => {
@@ -653,7 +662,16 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     // Already open (perhaps with text pasted): show that one.
     const open = foundry.applications.instances.get(BringInApp.DEFAULT_OPTIONS.id);
     if (open) return open.bringToFront();
-    new BringInApp({ onDone: (pin) => this.#addPins([pin]) }).render({ force: true });
+    new BringInApp({ onDone: (pin) => this.#addPins([pin]), onConnect: (c) => this.#connect(c) }).render({ force: true });
+  }
+
+  async #connect(conversation) {
+    await setSetting('assistantConversation', conversation ?? {});
+    if (this.rendered) this.render({ parts: ['main'] });
+  }
+
+  static async #onDisconnect() {
+    await this.#connect(null);
   }
 
   static async #onEndSession() {

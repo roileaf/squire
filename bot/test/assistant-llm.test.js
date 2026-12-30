@@ -329,3 +329,28 @@ test('openai-compatible: thinking is off unless asked for', async () => {
   assert.equal(bodies[0].reasoning_effort, 'none');
   assert.equal(bodies[1].reasoning_effort, undefined);
 });
+
+test('resume continues a saved conversation without saving anything, and reports its real size', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'fake-claude-'));
+  process.env.FAKE_ARGV_FILE = path.join(dir, 'argv.json');
+  try {
+    const seen = [];
+    const out = await collect(cliLlm('usage').ask({ ...prompt, resume: 'abc', onUsage: (n) => seen.push(n) }));
+    assert.deepEqual(out, ['ok']);
+    assert.deepEqual(seen, [4402]);
+    const { argv } = JSON.parse(readFileSync(process.env.FAKE_ARGV_FILE, 'utf8'));
+    assert.equal(argv[argv.indexOf('--resume') + 1], 'abc');
+    assert.ok(argv.includes('--fork-session') && argv.includes('--no-session-persistence'));
+    assert.equal(argv[argv.indexOf('--tools') + 1], '');
+    await collect(cliLlm('usage').ask(prompt));
+    assert.ok(!JSON.parse(readFileSync(process.env.FAKE_ARGV_FILE, 'utf8')).argv.includes('--resume'));
+  } finally {
+    delete process.env.FAKE_ARGV_FILE;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resume errors say what to do about the conversation', async () => {
+  await assert.rejects(collect(cliLlm('too-long').ask({ ...prompt, resume: 'abc' })), (e) => e.status === 413 && /too long/.test(e.message) && /Code tab/.test(e.message));
+  await assert.rejects(collect(cliLlm('gone').ask({ ...prompt, resume: 'abc' })), (e) => e.status === 404 && /Choose it again/.test(e.message));
+});
