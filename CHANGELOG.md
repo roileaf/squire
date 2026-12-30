@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.14
+
+Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
+
+- **Secret results show up in the channel**, in a message only the GM can see, instead of a DM. This covers a GM's own secret rolls (creatures too) and secret `/request`s they sent, if the player rolls within about 15 minutes. The buttons work there as they do in a DM. Discord doesn't allow it otherwise, so later rolls, secret rolls players start themselves and results for the campaign's other GMs still come by DM.
+- These private messages give no notification and disappear when Discord restarts. To get DMs only, turn off **Show secret results in the channel** in Squire's settings (it's on by default).
+- `/request` and `/roll`: when a kind of roll has only one roll, like Perception, it's picked for you. If the form opened on that kind and you choose another, the pick goes away.
+
 ## 1.1.13
 
 Update both the Foundry module and the bot. The commands haven't changed, so there is no need to register them again.
