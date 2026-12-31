@@ -240,13 +240,21 @@ test('client abort ends the stream', async () => {
 test('world and question validated', async () => {
   const app = await server(fake());
   const post = (url, payload) => app.inject({ method: 'POST', url, headers: auth, payload });
-  assert.equal((await post('/api/assistant/ask', { world: 'A', question: 'x'.repeat(2001) })).statusCode, 400);
   assert.equal((await post('/api/assistant/ask', { world: '', question: 'q' })).statusCode, 400);
   assert.equal((await post('/api/assistant/ask', { world: 'w'.repeat(201), question: 'q' })).statusCode, 400);
   assert.equal((await post('/api/assistant/ask', { world: 'A', question: 5 })).statusCode, 400);
   assert.equal((await post('/api/assistant/stop', { world: '' })).statusCode, 400);
   assert.equal((await post('/api/assistant/summary', {})).statusCode, 400);
   assert.equal((await post('/api/assistant/listen', { world: 'A', worldTitle: 'T' })).statusCode, 400);
+});
+
+test('a question may be as long as the GM likes', async () => {
+  let seen;
+  const app = await server(fake({ ask: async function* (a) { seen = a.question; yield 'x'; } }));
+  const question = 'ש'.repeat(100_000);
+  const res = await app.inject({ method: 'POST', url: '/api/assistant/ask', headers: auth, payload: { world: 'A', question } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(seen, question);
 });
 
 test('clear empties the world transcript', async () => {
@@ -298,11 +306,11 @@ test('ask passes the conversation so far, cleaned and capped', async () => {
   await post([{ question: 'who?', answer: 'Oleg', extra: 1 }, { question: 'no answer' }, null, 'x', { question: 5, answer: 'y' }, { question: 'blank', answer: ' ' }]);
   await post('nonsense');
   await post(undefined);
-  await post(Array.from({ length: 9 }, (_, i) => ({ question: 'q'.repeat(3000), answer: String(i).repeat(9000) })));
+  await post(Array.from({ length: 9 }, (_, i) => ({ question: 'q'.repeat(9000), answer: String(i).repeat(9000) })));
   assert.deepEqual(seen.slice(0, 3), [[{ question: 'who?', answer: 'Oleg' }], [], []]);
   assert.equal(seen[3].length, 6);
   assert.ok(seen[3][5].answer.startsWith('8'));
-  assert.ok(seen[3].every((t) => t.question.length <= 2000 && t.answer.length <= 6000));
+  assert.ok(seen[3].every((t) => t.question.length === 6000 && t.answer.length <= 6000));
 });
 
 test('conversation routes need auth, list and preview; ask passes the chosen id', async () => {

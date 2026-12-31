@@ -147,11 +147,11 @@ test('history gives whole questions and answers, oldest first', async (t) => {
     user(campaign, [{ type: 'tool_result', content: 'TOOL' }]),
     claude(campaign, long),
     user(campaign, 'cancelled, never answered'),
-    user(campaign, 'and why?'),
+    user(campaign, `and why? ${long}`),
     claude(campaign, 'Because.'),
   ], 1000);
   assert.deepEqual(await conversations.history(id(1)), {
-    turns: [{ question: 'Who is the miller?', answer: `Let me look.\n\n${long}` }, { question: 'and why?', answer: 'Because.' }],
+    turns: [{ question: 'Who is the miller?', answer: `Let me look.\n\n${long}` }, { question: `and why? ${long}`, answer: 'Because.' }],
     more: false,
   });
 });

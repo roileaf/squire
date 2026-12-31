@@ -6,9 +6,10 @@ import { dirAttribute, escapeHtml } from './assistant-notes.js';
 export const CHATS_FLAG = 'assistantChats';
 
 const MAX_TURNS = 6;
-const MAX_ANSWER_CHARS = 4000;
+const MAX_TEXT_CHARS = 4000;
 const MAX_CHARS = 12_000;
 
+const cut = (text) => (text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}…` : text);
 const said = (turn) => plainAnswer(turn?.answer).trim();
 
 /** What a follow-up sends along: the latest answered turns, oldest first, within the size limit. */
@@ -18,8 +19,8 @@ export function historyFor(turns) {
   for (const turn of [...(turns ?? [])].reverse()) {
     const full = said(turn);
     if (!full) continue;
-    const answer = full.length > MAX_ANSWER_CHARS ? `${full.slice(0, MAX_ANSWER_CHARS)}…` : full;
-    const question = String(turn.question ?? '');
+    const answer = cut(full);
+    const question = cut(String(turn.question ?? ''));
     room -= question.length + answer.length;
     if (room < 0 || out.length >= MAX_TURNS) break;
     out.unshift({ question, answer });

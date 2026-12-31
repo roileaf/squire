@@ -19,6 +19,12 @@ test('history: long answers are cut and the oldest turns give way to the size li
   assert.ok(got.every((t) => t.answer.length <= 4001 && t.answer.endsWith('…')));
 });
 
+test('history: a very long question is cut, not dropped with everything before it', () => {
+  const got = historyFor([turn('q1', 'a1'), turn('x'.repeat(50_000), 'a2')]);
+  assert.deepEqual(got.map((t) => t.answer), ['a1', 'a2']);
+  assert.equal(got[1].question, `${'x'.repeat(4000)}…`);
+});
+
 test('history size in estimated tokens', () => {
   assert.equal(historyTokens([]), 0);
   assert.equal(historyTokens([turn('abcd', 'efgh')]), 2);

@@ -20,7 +20,6 @@ const TAIL_BYTES = 1024 * 1024;
 /** How much of the end is read for the history: Claude Code saves far more than the text itself. */
 const HISTORY_BYTES = 4 * 1024 * 1024;
 const HISTORY_TURNS = 30;
-const HISTORY_QUESTION_CHARS = 4000;
 const MAX_LISTED = 30;
 const TITLE_CHARS = 90;
 const PREVIEW_MESSAGES = 6;
@@ -255,7 +254,7 @@ export function createConversations({ folders, claude, projectsDir = path.join(p
       }
       const answered = turns.filter((t) => t.answer);
       return {
-        turns: answered.slice(-HISTORY_TURNS).map((t) => ({ question: cut(t.question, HISTORY_QUESTION_CHARS), answer: t.answer })),
+        turns: answered.slice(-HISTORY_TURNS),
         more: !read.whole || answered.length > HISTORY_TURNS,
       };
     },

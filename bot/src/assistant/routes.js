@@ -2,7 +2,6 @@ import { AssistantError } from './llm.js';
 
 const BODY_LIMIT = 1_048_576;
 const MAX_WORLD = 200;
-const MAX_QUESTION = 2000;
 const MAX_SHORT = 200;
 const MAX_CHAT_NAME = 80;
 const MAX_CHAT = 3_000_000;
@@ -31,7 +30,7 @@ function spellings(v) {
 }
 
 const MAX_TURNS = 6;
-const MAX_ANSWER = 6000;
+const MAX_TURN_TEXT = 6000;
 
 /** The conversation so far ([{ question, answer }]): the latest whole turns, capped; anything else gives []. */
 function turns(v) {
@@ -39,7 +38,7 @@ function turns(v) {
   return v
     .slice(-MAX_TURNS)
     .filter((t) => typeof t?.question === 'string' && typeof t.answer === 'string' && t.answer.trim())
-    .map((t) => ({ question: t.question.slice(0, MAX_QUESTION), answer: t.answer.slice(0, MAX_ANSWER) }));
+    .map((t) => ({ question: t.question.slice(0, MAX_TURN_TEXT), answer: t.answer.slice(0, MAX_TURN_TEXT) }));
 }
 
 function fail(reply, err, req) {
@@ -123,9 +122,8 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   app.post('/api/assistant/ask', { preHandler: requireAuth, bodyLimit: BODY_LIMIT }, async (req, reply) => {
     const { world, question, quick, target, depth, context, local, language, names, history, conversation } = req.body ?? {};
     if (!text(world, MAX_WORLD)) return bad(reply, 'world is required');
-    if (question != null && (typeof question !== 'string' || question.length > MAX_QUESTION)) {
-      return bad(reply, `question must be text of at most ${MAX_QUESTION} characters`);
-    }
+    // No length limit of its own: BODY_LIMIT covers it.
+    if (question != null && typeof question !== 'string') return bad(reply, 'question must be text');
 
     if (conversation && !text(conversation, MAX_SHORT)) return bad(reply, 'conversation must be an id');
 
