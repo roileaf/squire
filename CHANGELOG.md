@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.18
+
+Update both the bot and the Foundry module. Nearly all of this is in the bot.
+
+- **`/request`: a modifier for each roll.** The new **Modifiers** button opens a pop-up with one box per roll, from -20 to 20. It's added to the player's total, also against a target, and in a group check everyone gets it. The request tells the player their modifier (never the DC), except for secret rolls.
+- The `/request` form has no **Cancel** button any more, to make room. Use Discord's **Dismiss message** under the form.
+- **Live assistant: questions can be as long as you like.** They were refused above 2,000 characters. Long questions also show in full in the history of a Claude conversation.
+
 ## 1.1.17
 
 Update both the Foundry module and the bot. With an older bot the assistant works as before, without the history.
