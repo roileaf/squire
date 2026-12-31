@@ -3,7 +3,7 @@ import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, isChats, linkTargets, pinOf } from './assistant-gather.js';
 import { BringInApp } from './bring-in-app.js';
 import { conversationText, followUpQuery, historyFor, historyTokens } from './lib/assistant-chat.js';
-import { conversationOptions, threadFor, turnsToSend } from './lib/claude-conversations.js';
+import { conversationOptions, latestTurns, threadFor, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts, followsEnd } from './lib/assistant-ui.js';
@@ -548,7 +548,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const earlier = quick && !conversation ? [] : before;
     const history = quick ? [] : historyFor(turnsToSend(earlier, conversation));
     const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [], writing: true };
-    turns = [...earlier, turn];
+    turns = latestTurns([...earlier, turn]);
     const typed = this.#question;
     this.#setQuestion('');
     this.#follow = true;

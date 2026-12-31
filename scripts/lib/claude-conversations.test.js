@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { conversationOptions, threadFor, turnsToSend } from './claude-conversations.js';
+import { conversationOptions, latestTurns, threadFor, turnsToSend } from './claude-conversations.js';
 
 test('the picker lists the conversations and marks the one in use', () => {
   const list = [{ id: 'a', title: 'Dana', at: 2 }, { id: 'b', title: 'Omer', at: 1 }];
@@ -33,4 +33,15 @@ test('the window shows the saved history, then what was asked here and not saved
 
 test('without a conversation only the questions saved nowhere stay', () => {
   assert.deepEqual(threadFor([{ question: 'loose' }, { question: 'x', savedIn: 'b' }], undefined, null).map((t) => t.question), ['loose']);
+});
+
+test('a long conversation keeps its latest 30 on screen, but nothing that is saved nowhere is dropped', () => {
+  const turns = [{ question: 'loose' }, ...Array.from({ length: 35 }, (_, i) => ({ question: String(i), savedIn: 'a' }))];
+  const shown = latestTurns(turns);
+  assert.equal(shown.length, 30);
+  assert.deepEqual([shown[0].question, shown[1].question, shown.at(-1).question], ['loose', '6', '34']);
+  assert.equal(shown[0].more, true);
+  assert.equal(latestTurns(turns.slice(0, 30)).length, 30);
+  assert.equal(latestTurns(turns.slice(0, 30))[0].more, undefined);
+  assert.equal(latestTurns(Array.from({ length: 40 }, () => ({ question: 'x' }))).length, 40);
 });

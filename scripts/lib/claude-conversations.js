@@ -17,6 +17,15 @@ export function threadFor(turns, conversation, history) {
   return [...past, ...turns.filter((t) => !t.savedIn)];
 }
 
+const MAX_SHOWN = 30;
+
+/** The turns to keep on screen: the oldest go first, but only those a Claude conversation holds. */
+export function latestTurns(turns) {
+  let over = turns.length - MAX_SHOWN;
+  const kept = turns.filter((t) => !(over > 0 && t.savedIn && over--));
+  return kept.length < turns.length ? [{ ...kept[0], more: true }, ...kept.slice(1)] : turns;
+}
+
 /** The earlier questions to send along: not those already saved in the conversation that is asked. */
 export function turnsToSend(turns, conversation) {
   return conversation ? turns.filter((t) => t.savedIn !== conversation) : turns;
