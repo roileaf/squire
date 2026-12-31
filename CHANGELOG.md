@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.17
+
+Update both the Foundry module and the bot. With an older bot the assistant works as before, without the history.
+
+- **Live assistant: the history of your Claude conversation is shown** when you open the window or pick another conversation, also after a reload. It shows the latest 30 questions and answers; anything older stays in Claude.
+- **The preset buttons** (They say, Here, Next, Name) add to a connected Claude conversation on screen instead of clearing it.
+- **Fixed:** the list of conversations could show only the current one.
+
 ## 1.1.16
 
 Update the Foundry module. The bot is unchanged.
