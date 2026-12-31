@@ -947,6 +947,7 @@ test('without chosen folders no conversation can be listed, previewed or continu
   const { assistant, prompts } = setup();
   assert.deepEqual(await assistant.conversations(), { configured: false, conversations: [] });
   await assert.rejects(assistant.conversationPreview('x'), (e) => e.status === 404);
+  await assert.rejects(assistant.conversationHistory('x'), (e) => e.status === 404);
   await assert.rejects(assistant.importChat({ name: 'n', text: 't' }), (e) => e.status === 404);
   await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'x' })), (e) => e.status === 404);
   assert.equal(prompts.length, 0);

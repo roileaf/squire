@@ -103,6 +103,7 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   // The GM's Claude Code conversations from the folders chosen in the bot's .env.
   app.get('/api/assistant/conversations', { preHandler: requireAuth }, guard(async () => assistant.conversations()));
   app.get('/api/assistant/conversations/:id', { preHandler: requireAuth }, guard(async (req) => assistant.conversationPreview(req.params.id)));
+  app.get('/api/assistant/conversations/:id/history', { preHandler: requireAuth }, guard(async (req) => assistant.conversationHistory(req.params.id)));
 
   // A chat from Claude's data export, to continue as a conversation in the campaign folder.
   app.post('/api/assistant/conversations', { preHandler: requireAuth, bodyLimit: 4 * MAX_CHAT }, guard(async (req, reply) => {

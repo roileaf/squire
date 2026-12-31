@@ -410,6 +410,13 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     return { messages };
   }
 
+  /** What was asked and answered in one of them, to show again in the window. */
+  async function conversationHistory(id) {
+    const history = await conversations?.history(id);
+    if (!history) throw new AssistantError("That Claude conversation isn't available on the bot.", 404);
+    return history;
+  }
+
   async function summary(world, { local = true, names } = {}) {
     const said = transcript.lines(world);
     const heard = respell(said, names);
@@ -480,5 +487,5 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     await transcript.flush?.();
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, importChat, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
+  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, conversationHistory, importChat, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
 }

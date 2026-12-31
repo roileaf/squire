@@ -3,7 +3,7 @@ import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, isChats, linkTargets, pinOf } from './assistant-gather.js';
 import { BringInApp } from './bring-in-app.js';
 import { conversationText, followUpQuery, historyFor, historyTokens } from './lib/assistant-chat.js';
-import { conversationOptions, turnsToSend } from './lib/claude-conversations.js';
+import { conversationOptions, threadFor, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts, followsEnd } from './lib/assistant-ui.js';
@@ -109,7 +109,8 @@ function paintAnswer(el, text, links = null) {
 
 /**
  * The open conversation, oldest turn first: { question, answer, links, answeredBy, sources, sourceList }.
- * Kept here, not in the window, so it survives closing and reopening it (a reload clears it).
+ * Kept here, not in the window, so it survives closing and reopening it. A reload clears it; what was saved in
+ * a Claude conversation is then read back from there.
  */
 let turns = [];
 
@@ -145,7 +146,7 @@ function turnElement(turn) {
   return el;
 }
 
-const STREAM_LOCKED = '[data-action="disconnect"], [data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"]';
+const STREAM_LOCKED = 'select[name="conversation"], [data-action="disconnect"], [data-action="newConversation"], [data-action="copyConversation"], [data-action="ask"], [data-action="quick"], [data-action="depth"], [data-action="save"], [data-action="copy"]';
 
 const t = (key) => game.i18n.localize(`SQUIRE.Assistant.${key}`);
 
@@ -272,6 +273,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #linesScroll = 0;
   /** The bot's Claude conversations, for the picker. */
   #conversations = [];
+  /** Reading the connected conversation's history; a question waits for it. */
+  #reading = null;
   /** The conversation the GM was told is open elsewhere, so nothing is saved in it. */
   #unsaved = null;
 
@@ -337,6 +340,7 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     this.element.addEventListener('drop', (e) => this.#onDrop(e));
     this.#loadConversations();
+    this.#readHistory();
     this.#refresh();
     this.#timer = setInterval(() => this.#refresh(), POLL_MS);
   }
@@ -384,6 +388,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
         const prefs = { ...(getSetting('assistantLocal') ?? {}), [box.name.slice(6)]: box.checked };
         await setSetting('assistantLocal', prefs);
       }));
+      // The list can arrive while this redraw, made without it, is still under way.
+      this.#fillPicker();
       this.#lockForStream(this.#streaming);
       this.#showThinking(this.#streaming && !turns.at(-1)?.answer);
       this.#answerEl()?.addEventListener('scroll', () => this.#noteScroll(), { passive: true });
@@ -454,6 +460,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!el) return;
     const at = this.#threadScroll;
     el.replaceChildren(...turns.map(turnElement));
+    if (turns[0]?.more) el.dataset.more = t('MoreInClaude');
+    else delete el.dataset.more;
     if (at === null) this.#showLatest();
     else el.scrollTop = at;
     for (const b of this.element.querySelectorAll('.squire-when-asked')) b.classList.toggle('hidden', !turns.length);
@@ -533,10 +541,12 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#streaming = true;
     const controller = new AbortController();
     this.#controller = controller;
+    await this.#reading;
     const before = turns;
     const conversation = connected()?.id;
-    const earlier = quick ? [] : before;
-    const history = historyFor(turnsToSend(earlier, conversation));
+    // A quick button starts over, except in a Claude conversation: that one goes on.
+    const earlier = quick && !conversation ? [] : before;
+    const history = quick ? [] : historyFor(turnsToSend(earlier, conversation));
     const turn = { question: quick ? quickLabel({ quick, target, question }) : question, answer: '', links: null, answeredBy: null, sources: '', sourceList: [], writing: true };
     turns = [...earlier, turn];
     const typed = this.#question;
@@ -612,6 +622,8 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
         this.#usage = { sent, received, session: this.#usage.session + sent + received };
         this.#paintUsage();
       }
+      // Another conversation was chosen meanwhile.
+      if (connected()?.id !== conversation) this.#readHistory();
     }
   }
 
@@ -802,7 +814,42 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   async #connect(conversation) {
     await setSetting('assistantConversation', conversation ?? {});
     if (conversation) this.#depth = 'deep';
+    this.#readHistory();
     if (this.rendered) this.render({ parts: ['main'] });
+  }
+
+  /** Shows what was asked before in the connected conversation. */
+  #readHistory() {
+    // The answer being written keeps its place; #ask calls this when it is done.
+    if (this.#streaming) return;
+    const reading = this.#showHistory(() => this.#reading === reading).finally(() => {
+      if (this.#reading === reading) this.#reading = null;
+    });
+    this.#reading = reading;
+  }
+
+  /** current(): whether no other conversation was chosen since. */
+  async #showHistory(current) {
+    const id = connected()?.id;
+    // Shown already: the window was only closed and opened again.
+    if (id && turns.some((turn) => turn.savedIn === id)) return;
+    let history = null;
+    let links = null;
+    if (id) {
+      try {
+        history = await botRequest('GET', `/api/assistant/conversations/${encodeURIComponent(id)}/history`);
+        links = linkIndex(await linkTargets(getSetting('assistantPinned') ?? []).catch(() => []));
+      } catch {
+        // An older bot, or none: the conversation goes on without showing what came before.
+        return;
+      }
+      if (!current()) return;
+    }
+    turns = threadFor(turns, id, history).map((turn) => ({ links, ...turn }));
+    this.#threadScroll = null;
+    this.#paintThread();
+    this.#paintSources();
+    this.#paintModel();
   }
 
   /** Fills the picker; without it (an older bot, or not set up) the assistant works as before. */
@@ -816,6 +863,12 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     // A redraw would lose the GM's place while typing; the picker alone is enough when it is there.
     if (!this.rendered) return;
     if (!picker) return this.#conversations.length ? this.render({ parts: ['main'] }) : undefined;
+    this.#fillPicker();
+  }
+
+  #fillPicker() {
+    const picker = this.parts.main?.querySelector('select[name="conversation"]');
+    if (!picker) return;
     const none = picker.options[0];
     picker.replaceChildren(none, ...conversationOptions(this.#conversations, connected()).map((c) => new Option(c.title, c.id, c.selected, c.selected)));
   }

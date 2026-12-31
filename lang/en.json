@@ -185,6 +185,7 @@
       "NewSessionConfirm": "Delete the current transcript and start a new session? This can't be undone.",
       "UsageHint": "Estimated Claude tokens: the last question sent and received, and the total since you started listening.",
       "ModelHint": "The model that wrote this answer.",
+      "MoreInClaude": "Earlier messages are in Claude.",
       "Empty": "Ask a question or pick a prompt below. The answer streams in here.",
       "Saved": "Saved to the Assistant Notes journal.",
       "EndSession": "End session and summarise",

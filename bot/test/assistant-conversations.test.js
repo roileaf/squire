@@ -53,6 +53,7 @@ test('get and preview refuse anything outside the chosen folders', async (t) => 
   for (const bad of [id(2), id(9), '../x', '', undefined]) {
     assert.equal(await conversations.get(bad), null);
     assert.equal(await conversations.preview(bad), null);
+    assert.equal(await conversations.history(bad), null);
   }
 });
 
@@ -135,4 +136,44 @@ test('names stay inside the chats folder, and a failed start leaves no file', as
   fail = true;
   await assert.rejects(c.create({ name: 'later', text: 'x' }));
   assert.equal((await fs.readdir(path.join(campaign, 'chats'))).length, 3);
+});
+
+test('history gives whole questions and answers, oldest first', async (t) => {
+  const { campaign, save, conversations } = await setup(t);
+  const long = 'z'.repeat(5000);
+  await save(campaign, 1, [
+    user(campaign, 'Who is the miller? <system-reminder>INSERTED</system-reminder>'),
+    claude(campaign, 'Let me look.'),
+    user(campaign, [{ type: 'tool_result', content: 'TOOL' }]),
+    claude(campaign, long),
+    user(campaign, 'cancelled, never answered'),
+    user(campaign, 'and why?'),
+    claude(campaign, 'Because.'),
+  ], 1000);
+  assert.deepEqual(await conversations.history(id(1)), {
+    turns: [{ question: 'Who is the miller?', answer: `Let me look.\n\n${long}` }, { question: 'and why?', answer: 'Because.' }],
+    more: false,
+  });
+});
+
+test('history shows only the latest part of a long conversation, and says there is more', async (t) => {
+  const { campaign, save, conversations } = await setup(t);
+  await save(campaign, 1, Array.from({ length: 100 }, (_, i) => [user(campaign, `q${i}`), claude(campaign, `a${i}`)]).flat(), 1000);
+  const { turns, more } = await conversations.history(id(1));
+  assert.equal(more, true);
+  assert.equal(turns.length, 30);
+  assert.deepEqual(turns.at(-1), { question: 'q99', answer: 'a99' });
+});
+
+test('history of a chat that was brought in shows the chat itself, not how it was handed over', async (t) => {
+  const { campaign, projectsDir, save } = await setup(t);
+  await fs.mkdir(campaign);
+  let handed;
+  const c = createConversations({ folders: [campaign], projectsDir, claude: async (args, { input }) => { handed = input; return ''; } });
+  await c.create({ name: 'Dana', text: 'GM: hi\n\nstill me\n\nClaude: hello\n\n> a scene\n\nGM: and then?\n\nClaude: rain' });
+  await save(campaign, 1, [user(campaign, handed), claude(campaign, 'Ready.'), user(campaign, 'go on'), claude(campaign, 'more')], 1000);
+  assert.deepEqual(await c.history(id(1)), {
+    turns: [{ question: 'hi\n\nstill me', answer: 'hello\n\n> a scene' }, { question: 'and then?', answer: 'rain' }, { question: 'go on', answer: 'more' }],
+    more: false,
+  });
 });

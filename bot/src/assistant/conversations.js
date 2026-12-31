@@ -17,10 +17,16 @@ const MAX_DEPTH = 5;
 const CHAT_CHARS = 100_000;
 const CHATS_DIR = 'chats';
 const TAIL_BYTES = 1024 * 1024;
+/** How much of the end is read for the history: Claude Code saves far more than the text itself. */
+const HISTORY_BYTES = 4 * 1024 * 1024;
+const HISTORY_TURNS = 30;
+const HISTORY_QUESTION_CHARS = 4000;
 const MAX_LISTED = 30;
 const TITLE_CHARS = 90;
 const PREVIEW_MESSAGES = 6;
 const PREVIEW_CHARS = 700;
+// How a chat is handed to the conversation made from it.
+const CHAT_INTRO = 'Below is a chat the game master had with Claude about this campaign.';
 // Text Claude Code adds to what the user typed.
 const INSERTED = /<(system-reminder|task-notification|local-command-[\w-]+|command-[\w-]+|bash-[\w-]+)\b[^>]*>[\s\S]*?<\/\1>/g;
 
@@ -33,7 +39,7 @@ function inside(folder, dir) {
 }
 
 /** The start and the end of a file, without reading what is between them. */
-async function ends(file) {
+async function ends(file, tailBytes) {
   const handle = await fs.open(file, 'r');
   try {
     const { size, mtimeMs } = await handle.stat();
@@ -43,8 +49,8 @@ async function ends(file) {
     };
     let head = await read(0, Math.min(size, HEAD_BYTES));
     if (size > HEAD_BYTES && !startFolder(head)) head = await read(0, Math.min(size, LONG_HEAD_BYTES));
-    const tail = size <= HEAD_BYTES ? head : await read(Math.max(0, size - TAIL_BYTES), Math.min(size, TAIL_BYTES));
-    return { head, tail, at: mtimeMs };
+    const tail = size <= HEAD_BYTES ? head : await read(Math.max(0, size - tailBytes), Math.min(size, tailBytes));
+    return { head, tail, whole: size <= Math.max(tailBytes, HEAD_BYTES), at: mtimeMs };
   } finally {
     await handle.close();
   }
@@ -85,6 +91,25 @@ function written(entry) {
 }
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/** The questions and answers of a chat that was handed over, or null when this isn't one. */
+function chatTurns(text) {
+  const chat = text.startsWith(CHAT_INTRO) && /<chat>\n([\s\S]*)\n<\/chat>/.exec(text)?.[1];
+  if (!chat) return null;
+  const turns = [];
+  // A cut chat starts in the middle of a message: that piece belongs to no question.
+  for (const part of chat.split(/(?:^|\n\n)(?=(?:GM|Claude): )/)) {
+    const m = /^(GM|Claude): ([\s\S]*)$/.exec(part);
+    if (m) addTo(turns, m[1] === 'GM', m[2].trim());
+  }
+  return turns;
+}
+
+/** Adds a message to the turns; Claude's messages in a row are one answer. */
+function addTo(turns, fromGm, text) {
+  if (fromGm) turns.push({ question: text, answer: '' });
+  else if (turns.length) turns.at(-1).answer += `${turns.at(-1).answer ? '\n\n' : ''}${text}`;
+}
 
 function titleOf({ head, tail }) {
   const late = entries(tail);
@@ -132,17 +157,17 @@ export function createConversations({ folders, claude, projectsDir = path.join(p
   }
 
   /** A file's start and end, or null when it was started outside the chosen folders or can't be read. */
-  async function open(file) {
-    const read = await ends(file).catch(() => null);
+  async function open(file, tailBytes = TAIL_BYTES) {
+    const read = await ends(file, tailBytes).catch(() => null);
     const cwd = read && startFolder(read.head);
     const root = cwd && folders.find((f) => inside(f, cwd));
     return root ? { ...read, cwd, root } : null;
   }
 
-  async function find(id) {
+  async function find(id, tailBytes) {
     if (typeof id !== 'string' || !ID.test(id)) return null;
     const hit = (await files()).find((f) => f.id === id);
-    return hit ? open(hit.file) : null;
+    return hit ? open(hit.file, tailBytes) : null;
   }
 
   return {
@@ -190,7 +215,7 @@ export function createConversations({ folders, claude, projectsDir = path.join(p
       const id = randomUUID();
       const cutShort = text.length > CHAT_CHARS;
       const input = [
-        'Below is a chat the game master had with Claude about this campaign. It continues here, so treat it as the earlier part of this conversation.',
+        `${CHAT_INTRO} It continues here, so treat it as the earlier part of this conversation.`,
         cutShort ? `It is long, so this is only its latest part. The whole chat is in ${CHATS_DIR}/${file}; look there for anything older.` : '',
         `<chat>\n${cutShort ? `…${text.slice(-CHAT_CHARS)}` : text}\n</chat>`,
         'Reply only with: Ready.',
@@ -211,6 +236,28 @@ export function createConversations({ folders, claude, projectsDir = path.join(p
         .map((e) => ({ who: e?.type === 'user' ? 'gm' : 'claude', text: cut(written(e), PREVIEW_CHARS) }))
         .filter((m) => m.text)
         .slice(-PREVIEW_MESSAGES);
+    },
+    /** What was asked and answered in it, to show again: { turns: [{ question, answer }], more }; null when not found. */
+    async history(id) {
+      const read = await find(id, HISTORY_BYTES);
+      if (!read) return null;
+      const turns = [];
+      let handedOver = false;
+      for (const entry of entries(read.tail)) {
+        const text = written(entry);
+        if (!text) continue;
+        const fromGm = entry.type === 'user';
+        const chat = fromGm ? chatTurns(text) : null;
+        if (chat) turns.push(...chat);
+        // Claude's "Ready." after a chat was handed over answers nothing.
+        else if (fromGm || !handedOver) addTo(turns, fromGm, text);
+        if (fromGm) handedOver = !!chat;
+      }
+      const answered = turns.filter((t) => t.answer);
+      return {
+        turns: answered.slice(-HISTORY_TURNS).map((t) => ({ question: cut(t.question, HISTORY_QUESTION_CHARS), answer: t.answer })),
+        more: !read.whole || answered.length > HISTORY_TURNS,
+      };
     },
   };
 }

@@ -790,6 +790,15 @@ body.system-sf2e :is(.squire-chat, .squire-chat) {
   color: var(--sq-muted);
   font-style: italic;
 }
+/* the history goes back further than what is shown */
+.squire-assistant .squire-answer[data-more]::before {
+  content: attr(data-more);
+  display: block;
+  margin-bottom: 0.8rem;
+  color: var(--sq-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
 
 /* session summary */
 .squire-assistant .squire-summarising { display: flex; flex-direction: column; gap: 0.3rem; color: var(--sq-muted); }

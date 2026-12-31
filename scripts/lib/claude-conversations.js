@@ -7,6 +7,16 @@ export function conversationOptions(list, connected) {
   return all.map(({ id, title }) => ({ id, title, selected: id === connected?.id }));
 }
 
+/**
+ * What the window shows for a conversation: its saved history ({ turns, more }), then what was asked here
+ * and is saved nowhere. Without a conversation only the latter.
+ */
+export function threadFor(turns, conversation, history) {
+  const past = (history?.turns ?? []).map(({ question, answer }) => ({ question, answer, savedIn: conversation }));
+  if (past.length && history.more) past[0].more = true;
+  return [...past, ...turns.filter((t) => !t.savedIn)];
+}
+
 /** The earlier questions to send along: not those already saved in the conversation that is asked. */
 export function turnsToSend(turns, conversation) {
   return conversation ? turns.filter((t) => t.savedIn !== conversation) : turns;
