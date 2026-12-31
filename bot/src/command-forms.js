@@ -214,15 +214,6 @@ export function rollMoreModal(draft) {
   };
 }
 
-/** A modifier box: "", "2", "+2", "-1" (−20…20). Returns a number, or null when it isn't one. */
-export function readModifier(raw) {
-  const s = String(raw ?? '').trim().replace('−', '-');
-  if (!s) return 0;
-  if (!/^[+-]?\d{1,2}$/.test(s)) return null;
-  const n = Number(s);
-  return n >= -20 && n <= 20 ? n : null;
-}
-
 /** The roll form's picks as /roll option values. */
 export function rollValues(draft) {
   const [kind, ref] = String(draft.actor ?? 'me').split(/:(.*)/);

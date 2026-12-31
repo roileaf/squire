@@ -1,16 +1,16 @@
 import { DiceError, rollFormula, splitNote } from './dice.js';
 import { typedRolls } from './typed-rolls.js';
 import { resolveActor, findRollable, listRollables, previewChoices, rollablesOf, snapshotAgeDays } from './actors.js';
-import { rollRollable, damagePartial, judge, penalty, saveMultiplier } from './rules.js';
+import { rollRollable, damagePartial, judge, penalty, readModifier, saveMultiplier } from './rules.js';
 import { skillAction, actionEffect, defenseKey, secretCheck } from './skill-actions.js';
 import { createPrivateCards } from './private-cards.js';
 import { autoMode } from './advantage.js';
 import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
 import { createMapHandlers } from './map-handlers.js';
-import { newDraft, formPayload, shownRolls, pickRolls, dcModal, readDcs, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
+import { newDraft, formPayload, shownRolls, pickRolls, dcModal, readDcs, modifierModal, readModifiers, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
 import { searchEntries, resultsPayload, searchModal, entryEmbed, SEARCH_MENU, SHARE_BUTTON } from './search.js';
-import { diceModal, targetModal, heroModal, modalValue, newRollDraft, shownRollChoices, rollFormPayload, rollMoreModal, readModifier, rollValues, targetable, newKingdomDraft, kingdomHubPayload, kingdomCheckPayload, kingdomMoreModal, kingdomValues } from './command-forms.js';
+import { diceModal, targetModal, heroModal, modalValue, newRollDraft, shownRollChoices, rollFormPayload, rollMoreModal, rollValues, targetable, newKingdomDraft, kingdomHubPayload, kingdomCheckPayload, kingdomMoreModal, kingdomValues } from './command-forms.js';
 
 export const EPHEMERAL = 64; // MessageFlags.Ephemeral
 
@@ -322,7 +322,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
    */
   function requestPartial(request, rollable, index = 0, actor = null) {
     const auto = autoMode(rollable, actor, sceneTarget(request.worldId, request.targetTokenId)?.token);
-    let partial = withDamageFlags(attempt(() => rollRollable(rollable, { mode: auto?.mode ?? undefined, rng })), rollable);
+    let partial = withDamageFlags(attempt(() => rollRollable(rollable, { mode: auto?.mode ?? undefined, modifier: request.modifiers?.[index] ?? 0, rng })), rollable);
     if (auto) partial = { ...partial, modeReason: auto.reason };
     const dc = request.dcs?.[index] ?? request.dc;
     if (dc !== null && dc !== undefined && partial.needs === 'dc') return { ...partial, dc, presetDc: true, ...judge(partial, dc) };
@@ -484,11 +484,16 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       dc: spec.dc ?? null,
       dcs: spec.slots.map((sl) => sl.dc ?? null),
       measures: spec.slots.map((sl) => sl.measure ?? null),
+      modifiers: spec.slots.map((sl) => sl.modifier ?? 0),
       targetTokenId: spec.targetTokenId ?? null,
       secret: !!spec.secret,
       guildId: i.guildId,
       channelId: i.channelId,
     };
+    // "Athletics (−2)"
+    const withModifiers = (labels, shown = () => true) => labels.map((l, idx) => (base.modifiers[idx] && shown(keys[idx]) ? `${l} (${penalty(base.modifiers[idx])})` : l));
+    // A secret roll's card doesn't show the player the modifier, so neither does its request.
+    const told = (labels) => withModifiers(labels, (k) => !base.secret && !secretCheck(k));
     if (spec.everyone) {
       const actors = (snapshotOf(worldId)?.actors ?? []).filter(
         (a) => a.ownerDiscordId && (!spec.onlyIds || spec.onlyIds.includes(a.ownerDiscordId)) && keys.some((k) => findRollable(a, k)),
@@ -500,10 +505,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         group: true,
         members: actors.map((a) => ({ discordId: a.ownerDiscordId, actorId: a.actorId, rolls: {} })),
         labels,
-        label: labels.join(spec.pickOne ? ' or ' : ' and '),
+        label: withModifiers(labels).join(spec.pickOne ? ' or ' : ' and '),
       });
       const msg = await post({
-        content: `🎲 ${actors.map((a) => `<@${a.ownerDiscordId}>`).join(' ')} — everyone roll ${rollList(labels, spec.pickOne)}`,
+        content: `🎲 ${actors.map((a) => `<@${a.ownerDiscordId}>`).join(' ')} — everyone roll ${rollList(told(labels), spec.pickOne)}`,
         components: requestButtons(request.id, labels),
         allowedMentions: { users: actors.map((a) => a.ownerDiscordId) },
       });
@@ -521,7 +526,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const labels = rollables.map((r) => r.label);
     const request = await store.addRequest({ ...base, targetDiscordId: spec.playerId, actorId: res.actor.actorId, labels, rolls: {} });
     const msg = await post({
-      content: `🎲 <@${spec.playerId}>, roll ${rollList(labels, spec.pickOne)}`,
+      content: `🎲 <@${spec.playerId}>, roll ${rollList(told(labels), spec.pickOne)}`,
       components: requestButtons(request.id, labels),
       allowedMentions: { users: [spec.playerId] },
     });
@@ -673,9 +678,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
   async function onFormButton(i, id, field) {
     const draft = draftFor(i, id);
-    if (field === 'cancel') {
-      drafts.delete(id);
-      await i.update({ content: 'Request cancelled.', components: [] });
+    if (field === 'mods') {
+      if (!draft.keys.length) throw new UserError('Pick a roll first.');
+      await i.showModal(modifierModal(draft, (k) => draft.labels[k] ?? k));
       return;
     }
     if (field === 'dcs') {
@@ -698,7 +703,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       playerId: draft.playerId === '*' ? null : draft.playerId,
       onlyIds: draft.playerId === '*' && isFiltered(draft) ? draft.here : null,
       // Rolls the target covers use its AC/DC, not one typed earlier.
-      slots: draft.keys.map((k) => ({ key: k, measure: draft.measures?.[k] ?? null, dc: coveredByTarget(draft, (x) => draft.groups?.[x])(k) ? null : draft.dcs[k] ?? null })),
+      slots: draft.keys.map((k) => ({ key: k, measure: draft.measures?.[k] ?? null, dc: coveredByTarget(draft, (x) => draft.groups?.[x])(k) ? null : draft.dcs[k] ?? null, modifier: draft.modifiers[k] ?? 0 })),
       dc: null,
       pickOne: draft.pickOne && draft.keys.length > 1,
       secret: draft.secret,
@@ -720,6 +725,15 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     // Keep DCs typed for rolls the target covers now (they come back if the target is cleared).
     draft.dcs = { ...Object.fromEntries(Object.entries(draft.dcs).filter(([k]) => coveredByTarget(draft, kindOf)(k))), ...dcs };
     if (draft.suggested in dcs) draft.suggested = null; // the GM set its DC: they want it
+    await i.update(renderForm(draft));
+  }
+
+  async function onModifierModal(i, id) {
+    const draft = draftFor(i, id);
+    const { modifiers, error } = readModifiers(draft, (n) => i.fields.getTextInputValue(n));
+    if (error) throw new UserError(error);
+    draft.modifiers = modifiers;
+    if (draft.suggested in modifiers) draft.suggested = null; // the GM set its modifier: they want it
     await i.update(renderForm(draft));
   }
 
@@ -2006,6 +2020,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
         if (prefix === 'dr' && action === 'fsearch') return onSearchModal(i);
         if (prefix === 'dr' && action === 'mapgo') return mapUi.modal(i);
         if (prefix === 'dr' && action === 'rqfdc') return onFormModal(i, Number(id));
+        if (prefix === 'dr' && action === 'rqfmod') return onModifierModal(i, Number(id));
         if (prefix === 'dr' && action === 'fm') return onCommandFormModal(i, Number(id));
         if (prefix === 'dr' && ['fdice', 'ftarget', 'fhero'].includes(action)) return onCommandPopup(i, action);
         if (prefix !== 'dr' || action !== 'dc') return;

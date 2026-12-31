@@ -56,6 +56,15 @@ const signed = (n) => (n < 0 ? `-${Math.abs(n)}` : `+${n}`);
 /** Display form with a real minus sign, e.g. "−5" / "+2". */
 export const penalty = (n) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
 
+/** A modifier box: "", "2", "+2", "-1" (−20…20). Returns a number, or null when it isn't one. */
+export function readModifier(raw) {
+  const s = String(raw ?? '').trim().replace('−', '-');
+  if (!s) return 0;
+  if (!/^[+-]?\d{1,2}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= -20 && n <= 20 ? n : null;
+}
+
 function tierOf(total) {
   return total <= 11 ? 1 : total <= 16 ? 2 : 3;
 }

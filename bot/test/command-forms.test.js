@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { createStore } from '../src/store.js';
 import { createHandlers } from '../src/handlers.js';
 import { commands } from '../src/commands.js';
-import { readModifier, rollValues, newRollDraft, rollFormPayload } from '../src/command-forms.js';
+import { rollValues, newRollDraft, rollFormPayload } from '../src/command-forms.js';
+import { readModifier } from '../src/rules.js';
 import { makeClient, makeInteraction } from './fakes.js';
 
 const worlds = JSON.parse(readFileSync(new URL('./fixtures/worlds.json', import.meta.url)));

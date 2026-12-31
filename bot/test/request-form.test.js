@@ -151,7 +151,7 @@ test('form: everyone, with a target and secret', async () => {
   assert.equal(summary.flags, EPHEMERAL, 'its secret summary is only for the GM');
 });
 
-test('form: switching player drops rolls they lack; cancel and expired forms', async () => {
+test('form: switching player drops rolls they lack; a form that was sent is over', async () => {
   await openForm({ player: A });
   await h.onSelect(sel('dr:rqf:1:group', ['Skill']));
   await h.onSelect(sel('dr:rqf:1:rolls', ['skill:athletics']));
@@ -159,9 +159,9 @@ test('form: switching player drops rolls they lack; cancel and expired forms', a
   await h.onSelect(p);
   assert.doesNotMatch(last(p).content, /Athletics/);
 
-  const c = btn('dr:rqf:1:cancel');
-  await h.onButton(c);
-  assert.deepEqual(last(c).components, []);
+  await h.onSelect(sel('dr:rqf:1:group', ['Perception']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['perception']));
+  await h.onButton(btn('dr:rqf:1:send'));
   const gone = btn('dr:rqf:1:send');
   await h.onButton(gone);
   assert.match(gone.calls.replies[0].content, /expired/);
@@ -257,6 +257,138 @@ test('everyone is here: no filter and no "Show all" option', async () => {
   await h.onCommand(i);
   const form = i.calls.replies[0];
   assert.deepEqual(byId(form, 'player').options.map((o) => o.value), ['*', A, B, '333333333333333333']);
+});
+
+// ---- The GM's modifiers ----
+
+const press = (customId, userId) => makeInteraction({ type: 'button', customId, userId, channelId: 'kchan' });
+
+test('form: each roll gets its own modifier, and the player is told', async () => {
+  await openForm({ player: A });
+  await h.onSelect(sel('dr:rqf:1:group', ['Skill']));
+  const r = sel('dr:rqf:1:rolls', ['skill:athletics', 'skill:stealth']);
+  await h.onSelect(r);
+  assert.equal(byId(last(r), 'mods').disabled, false);
+  await h.onModal(modal('dr:rqfdc:1', { dc0: '15', dc1: '' }));
+
+  const open = btn('dr:rqf:1:mods');
+  await h.onButton(open);
+  const pop = open.calls.modals[0];
+  assert.equal(pop.custom_id, 'dr:rqfmod:1');
+  assert.deepEqual(pop.components.map((c) => c.components[0].label), ['Athletics', 'Stealth']);
+  const m = modal('dr:rqfmod:1', { mod0: '-2', mod1: '+3' });
+  await h.onModal(m);
+  assert.match(last(m).content, /Athletics \(DC 15, −2\) · Stealth \(\+3\)/);
+
+  // Opened again, the boxes hold what was typed.
+  const again = btn('dr:rqf:1:mods');
+  await h.onButton(again);
+  assert.deepEqual(again.calls.modals[0].components.map((c) => c.components[0].value), ['-2', '3']);
+
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
+  const posted = send.calls.replies.at(-1).content;
+  assert.match(posted, /\*\*Athletics \(−2\)\*\* and \*\*Stealth \(\+3\)\*\*/);
+  assert.doesNotMatch(posted, /15/);
+
+  await h.onButton(press('dr:req:1:1', A));
+  await h.onButton(press('dr:req:1:0', A));
+  const [stealth, athletics] = [store.getRoll(1), store.getRoll(2)];
+  assert.equal(stealth.modifier, 3);
+  assert.equal(stealth.total, stealth.natural + stealth.baseMod + 3);
+  assert.equal(athletics.modifier, -2);
+  assert.equal(athletics.total, athletics.natural + athletics.baseMod - 2);
+  assert.equal(athletics.dc, 15);
+});
+
+test('form: a roll the target covers takes a modifier too', async () => {
+  await openForm({ player: A });
+  await h.onSelect(sel('dr:rqf:1:group', ['Attack']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['strike:longsword']));
+  await h.onSelect(sel('dr:rqf:1:target', ['t1']));
+  const m = modal('dr:rqfmod:1', { mod0: '3' });
+  await h.onModal(m);
+  assert.match(last(m).content, /Longsword \(vs Goblin Warrior's AC 18, \+3\)/);
+  await h.onButton(btn('dr:rqf:1:send'));
+  await h.onButton(press('dr:req:1', A));
+  const roll = store.getRoll(1);
+  assert.equal(roll.dc, 18);
+  assert.equal(roll.total, roll.natural + roll.baseMod + 3);
+});
+
+test('form: a bad modifier is refused and changes nothing; an empty box clears it', async () => {
+  await openForm({ player: A });
+  await h.onSelect(sel('dr:rqf:1:group', ['Skill']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['skill:athletics']));
+  await h.onModal(modal('dr:rqfmod:1', { mod0: '2' }));
+  const bad = modal('dr:rqfmod:1', { mod0: 'lots' });
+  await h.onModal(bad);
+  assert.match(bad.calls.replies[0].content, /from -20 to 20/);
+  const still = btn('dr:rqf:1:mods');
+  await h.onButton(still);
+  assert.equal(still.calls.modals[0].components[0].components[0].value, '2');
+  const clear = modal('dr:rqfmod:1', { mod0: '' });
+  await h.onModal(clear);
+  assert.match(last(clear).content, /Rolls: Athletics$/m);
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
+  assert.match(send.calls.replies.at(-1).content, /\*\*Athletics\*\*/);
+});
+
+test('group check: everyone gets the modifier, and the GM summary names it', async () => {
+  await openForm();
+  await h.onSelect(sel('dr:rqf:1:player', ['*']));
+  await h.onSelect(sel('dr:rqf:1:group', ['Perception']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['perception']));
+  await h.onModal(modal('dr:rqfdc:1', { dc0: '20' }));
+  await h.onModal(modal('dr:rqfmod:1', { mod0: '2' }));
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
+  assert.match(send.calls.replies.at(-1).content, /\*\*Perception \(\+2\)\*\*/);
+  assert.match(JSON.stringify(client.sent.filter((s) => s.userId === GM).at(-1).payload), /Group check: Perception \(\+2\)/);
+  await h.onButton(press('dr:req:1', B));
+  assert.equal(store.getRoll(1).modifier, 2);
+});
+
+test('a secret request does not tell the player about the modifier', async () => {
+  await openForm({ player: A });
+  await h.onSelect(sel('dr:rqf:1:group', ['Perception']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['perception']));
+  await h.onModal(modal('dr:rqfmod:1', { mod0: '2' }));
+  await h.onButton(btn('dr:rqf:1:secret'));
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
+  assert.match(send.calls.replies.at(-1).content, /\*\*Perception\*\*/);
+  const roll = press('dr:req:1', A);
+  await h.onButton(roll);
+  assert.equal(store.getRoll(1).modifier, 2);
+  assert.doesNotMatch(JSON.stringify(roll.calls.replies), /situational/);
+});
+
+test('a check that is always secret keeps its modifier from the player, other rolls in the request show theirs', async () => {
+  await openForm({ player: A });
+  await h.onSelect(sel('dr:rqf:1:group', ['Skill Action']));
+  const { secretCheck } = await import('../src/skill-actions.js');
+  const { rollablesOf } = await import('../src/actors.js');
+  const mine = worlds.flatMap((w) => w.actors).find((a) => a.actorId === 'valeros');
+  const secret = rollablesOf(mine).find((r) => secretCheck(r.key));
+  assert.ok(secret, 'the fixture has a secret check');
+  await h.onSelect(sel('dr:rqf:1:group', [secret.group]));
+  await h.onSelect(sel('dr:rqf:1:rolls', [secret.key]));
+  await h.onSelect(sel('dr:rqf:1:group', ['Skill']));
+  await h.onSelect(sel('dr:rqf:1:rolls', ['skill:athletics']));
+  await h.onModal(modal('dr:rqfmod:1', { mod0: '4', mod1: '-1' }));
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
+  const text = send.calls.replies.at(-1).content;
+  assert.match(text, /Athletics \(−1\)/);
+  assert.doesNotMatch(text, /\+4/);
+});
+
+test('form: no roll picked yet, no modifiers to set', async () => {
+  const form = await openForm();
+  assert.equal(byId(form, 'mods').disabled, true);
+  for (const r of form.components) assert.ok(r.components.length <= 5);
 });
 
 // ---- Attacks: AC, not DC ----

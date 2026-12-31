@@ -1,3 +1,4 @@
+import { penalty, readModifier } from './rules.js';
 import { skillAction, defenseKey, secretCheck } from './skill-actions.js';
 // The /request form: a private message with menus (player, category, rolls, target), toggles and Send.
 // A draft holds what the GM picked so far; formPayload renders it.
@@ -6,7 +7,7 @@ export const MAX_ROLLS = 4;
 
 /** `here`: Discord ids of the players in this thread/channel (null: unknown, list everyone). */
 export function newDraft({ id, worldId, gmId, playerId = null, everyone = false, here = null }) {
-  return { id, worldId, gmId, here: here?.length ? here : null, showAll: false, playerId: everyone ? '*' : playerId, keys: [], dcs: {}, labels: {}, group: null, targetTokenId: null, pickOne: false, secret: false };
+  return { id, worldId, gmId, here: here?.length ? here : null, showAll: false, playerId: everyone ? '*' : playerId, keys: [], dcs: {}, modifiers: {}, labels: {}, group: null, targetTokenId: null, pickOne: false, secret: false };
 }
 
 const button = (custom_id, label, style, { disabled = false, emoji } = {}) => ({ type: 2, style, label, custom_id, disabled, ...(emoji ? { emoji: { name: emoji } } : {}) });
@@ -89,9 +90,11 @@ export function formPayload(draft, { players, rollables, targets }) {
   const meas = measure(draft, kind);
   const note = (k) => {
     const attack = kind(k) === 'Attack';
-    if (covered(k)) return target ? ` (vs ${target}'s ${targetNumber(targetToken, k, attack)})` : '';
-    if (draft.dcs[k] !== undefined && meas(k)) return ` (${setText(meas(k), draft.dcs[k])})`;
-    return '';
+    const parts = [
+      covered(k) ? target && `vs ${target}'s ${targetNumber(targetToken, k, attack)}` : draft.dcs[k] !== undefined && meas(k) && setText(meas(k), draft.dcs[k]),
+      draft.modifiers[k] && penalty(draft.modifiers[k]),
+    ].filter(Boolean);
+    return parts.length ? ` (${parts.join(', ')})` : '';
   };
   const rollText = draft.keys.length ? draft.keys.map((k) => `${label(k)}${note(k)}`).join(' · ') : '—';
   const open = openKeys(draft, kind);
@@ -145,12 +148,12 @@ export function formPayload(draft, { players, rollables, targets }) {
   rows.push(
     row(
       button(`${id}:dcs`, setLabel, 1, { disabled: !open.length, emoji: '🎯' }),
+      button(`${id}:mods`, 'Modifiers', 1, { disabled: !draft.keys.length, emoji: '➕' }),
       button(`${id}:pickone`, `Pick one: ${draft.pickOne ? 'On' : 'Off'}`, draft.pickOne ? 3 : 2, { disabled: draft.keys.length < 2 && !draft.pickOne }),
       alwaysSecret
         ? button(`${id}:secret`, 'Secret: Always', 3, { disabled: true })
         : button(`${id}:secret`, `Secret: ${draft.secret ? 'On' : 'Off'}`, draft.secret ? 3 : 2),
       button(`${id}:send`, 'Send', 3, { disabled: !ready, emoji: '🎲' }),
-      button(`${id}:cancel`, 'Cancel', 4),
     ),
   );
   return { content: lines.join('\n'), components: rows.slice(0, 5) };
@@ -202,6 +205,37 @@ export function dcModal(draft, labelOf, kindOf = () => undefined) {
       });
     }),
   };
+}
+
+/** The "Modifiers" pop-up: a situational bonus or penalty per roll (empty = none). */
+export function modifierModal(draft, labelOf) {
+  return {
+    title: 'Modifiers',
+    custom_id: `dr:rqfmod:${draft.id}`,
+    components: draft.keys.map((k, idx) =>
+      row({
+        type: 4,
+        custom_id: `mod${idx}`,
+        label: cut(labelOf(k), 45),
+        style: 1,
+        required: false,
+        max_length: 3,
+        placeholder: 'e.g. 2 or -1',
+        ...(draft.modifiers[k] ? { value: String(draft.modifiers[k]) } : {}),
+      }),
+    ),
+  };
+}
+
+/** The pop-up's answers as { key: modifier }, or an error message. */
+export function readModifiers(draft, valueOf) {
+  const modifiers = {};
+  for (const [idx, k] of draft.keys.entries()) {
+    const n = readModifier(valueOf(`mod${idx}`));
+    if (n === null) return { error: 'Each modifier must be a number from -20 to 20 (or empty).' };
+    if (n) modifiers[k] = n;
+  }
+  return { modifiers };
 }
 
 /** The pop-up's answers as { key: dc }, or an error message. */
