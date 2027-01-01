@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.19
+
+Update the bot. The Foundry module only has a new name and description for the setting.
+
+- **Set DC shows up in the channel**, in a message only the GM can see, as secret results already do. It works for a GM's own rolls that need a DC, and for a `/request` they sent, if the player rolls within 15 minutes. The same message then shows the outcome and its buttons, such as **Reveal outcome**.
+- Everything else still comes by DM: later rolls, rolls players start themselves, public group checks, and results for the campaign's other GMs. These private messages give no notification and disappear when Discord restarts.
+- The setting that turns this off is now called **Show secret results and Set DC in the channel**.
+
 ## 1.1.18
 
 Update both the bot and the Foundry module. Nearly all of this is in the bot.
