@@ -47,9 +47,10 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     if (worldId === undefined) throw new Error('isGm needs a campaign');
     return gmsOf(worldId).has(userId);
   }
-  /** Secret results for a GM go in the channel, only they can see them (the campaign can turn it off: DMs). */
+  /** Secret results, and rolls that need a DC, go to a GM in the channel, only they can see them (the campaign can turn it off: DMs). */
   const cards = createPrivateCards({ ephemeral: EPHEMERAL, now });
   const secretInChannel = (worldId) => snapshotOf(worldId)?.secretInChannel !== false;
+  const cardInChannel = (roll) => (roll.secret || !!roll.needs) && secretInChannel(roll.worldId);
   /** A stored roll, for a button only its campaign's GMs may use. */
   function rollForGm(i, id) {
     const roll = store.getRoll(id);
@@ -161,7 +162,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   /** `own`: the roller is a GM who already has the result in front of them (its entry). */
   async function sendGmDms(roll, own = null) {
     const payload = dmPayload(roll);
-    const inChannel = roll.secret && secretInChannel(roll.worldId);
+    const inChannel = cardInChannel(roll);
     const results = await Promise.allSettled(
       [...gmsOf(roll.worldId)]
         .filter((userId) => userId !== own?.userId)
@@ -221,7 +222,13 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     // Nothing left for the GM to decide (no buttons) on a pre-judged public roll: no DM,
     // unless it repeats a once-per-turn kingdom activity (the GM DM says "already done this turn").
     const skipDm = preJudged && !roll.repeat && !(roll.leaderRoll > 1) && !gmButtons(store.getRoll(roll.id)).length;
-    if ((dmGms || secret) && !skipDm) await sendGmDms(store.getRoll(roll.id), own);
+    if ((dmGms || secret) && !skipDm) {
+      // A GM's own public roll that needs a DC: everyone has the roll, they get the card to judge it.
+      if (!secret && cardInChannel(roll) && isGm(i.user.id, worldId ?? null)) {
+        own = await cards.showNow(`roll:${roll.id}`, i, dmPayload(store.getRoll(roll.id))).catch(() => null);
+      }
+      await sendGmDms(store.getRoll(roll.id), own);
+    }
     return store.getRoll(roll.id);
   }
 
@@ -709,9 +716,13 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       secret: draft.secret,
       targetTokenId: draft.targetTokenId,
     };
-    const here = secretInChannel(draft.worldId) && (draft.secret || draft.keys.some(secretCheck));
+    const secret = draft.secret || draft.keys.some(secretCheck);
+    // A group check has a summary instead of a card per roll.
+    const openDc = !spec.everyone && !draft.targetTokenId && spec.slots.some((x) => x.dc === null);
+    const shown = secret ? 'Secret results' : openDc ? 'Rolls that need a DC' : null;
+    const here = shown && secretInChannel(draft.worldId);
     await sendRequest(i, draft.worldId, spec, async (payload) => {
-      await i.update({ content: `✅ Request sent.${here ? ' Secret results show up here for 15 minutes, and by DM after that.' : ''}`, components: [] });
+      await i.update({ content: `✅ Request sent.${here ? ` ${shown} show up here for 15 minutes, and by DM after that.` : ''}`, components: [] });
       return i.followUp(payload);
     });
     drafts.delete(id);

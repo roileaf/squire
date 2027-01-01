@@ -1,4 +1,4 @@
-// GM results shown in the channel as "Only you can see this" messages instead of DMs.
+// GM results (secret ones, and rolls that need a DC) shown in the channel as "Only you can see this" messages instead of DMs.
 //
 // Discord only allows one through something that GM just did (a command, button or menu), and only for
 // 15 minutes after it; the message can be edited for as long. Such an action is a "door" here:

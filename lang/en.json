@@ -10,8 +10,8 @@
         "Hint": "When a GM is online, post rolls made in Discord into the Foundry chat log."
       },
       "SecretInChannel": {
-        "Name": "Show secret results in the channel",
-        "Hint": "GMs see the results of their own secret rolls, and of secret requests answered within 15 minutes, in the Discord channel as messages only they can see. Those disappear when Discord restarts. Other secret results come by DM. Off: always by DM."
+        "Name": "Show secret results and Set DC in the channel",
+        "Hint": "GMs see secret results, and public rolls that need a DC, in the Discord channel as messages only they can see. This works for their own rolls and for requests they sent that are answered within 15 minutes. Those messages disappear when Discord restarts. Everything else comes by DM. Off: always by DM."
       },
       "KingdomSync": {
         "Name": "Sync the Kingmaker kingdom to Discord",

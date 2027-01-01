@@ -484,12 +484,12 @@ test('group request with a skill action and a target: the GM gets the Apply butt
   await h.onSelect(sel('dr:rqf:1:group', ['Skill Action']));
   await h.onSelect(sel('dr:rqf:1:rolls', ['action:trip']));
   await h.onSelect(sel('dr:rqf:1:target', ['t1']));
-  await h.onButton(btn('dr:rqf:1:send'));
-  const sentBefore = client.sent.length;
+  const send = btn('dr:rqf:1:send');
+  await h.onButton(send);
   await h.onButton(makeInteraction({ type: 'button', customId: 'dr:req:1', userId: A, channelId: 'kchan' }));
   assert.equal(store.getRoll(1).dc, 17);
-  const dm = client.sent.slice(sentBefore).find((s) => /Apply Prone to Goblin Warrior/.test(JSON.stringify(s.payload)));
-  assert.ok(dm, 'GM DM with Apply Prone');
+  const card = send.calls.replies.find((r) => /Apply Prone to Goblin Warrior/.test(JSON.stringify(r)));
+  assert.equal(card?.flags, 64, 'a card with Apply Prone, only for the GM who asked');
 });
 
 test('form: a target without the needed defense says the GM sets the DC after the roll', async () => {

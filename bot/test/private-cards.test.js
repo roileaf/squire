@@ -112,12 +112,55 @@ test('Discord refusing the private message falls back to a DM', async () => {
   assert.deepEqual(dmed().sort(), [GM, GM2].sort());
 });
 
-test('a public roll is not affected: the GM still gets its DM', async () => {
+test('a public roll that needs a DC: the GM who asked gets Set DC in the channel for 15 minutes', async () => {
   const sent = await request({ secret: false });
-  assert.doesNotMatch(sent.calls.updates.at(-1).content, /15 minutes/);
+  assert.match(sent.calls.updates.at(-1).content, /need a DC.*15 minutes/);
+  clock += 10 * MIN;
+  const p = await press('dr:req:1', A);
+  assert.equal(cardsIn(p).length, 0, 'the player gets no card');
+  assert.match(JSON.stringify(p.calls.replies[0].embeds), /Stealth/, 'everyone sees the roll');
+  assert.equal(cardsIn(sent).length, 1);
+  assert.match(JSON.stringify(cardsIn(sent)[0].components), /dr:setdc:1/);
+  assert.deepEqual(dmed(), [GM2]);
+  await setDc(1, 10);
+  assert.match(JSON.stringify(sent.calls.cardEdits.at(-1).payload), new RegExp(store.getRoll(1).outcome));
+  assert.match(JSON.stringify(sent.calls.cardEdits.at(-1).payload.components), /dr:reveal:1/, 'and can be revealed from there');
+  assert.ok(!dmed().includes(GM));
+});
+
+test('later than that, a public roll that needs a DC comes by DM', async () => {
+  const sent = await request({ secret: false });
+  clock += 15 * MIN;
   await press('dr:req:1', A);
   assert.equal(cardsIn(sent).length, 0);
-  assert.ok(dmed().includes(GM));
+  assert.deepEqual(dmed().sort(), [GM, GM2].sort());
+});
+
+test("a GM's own public roll that needs a DC: the roll for everyone, then Set DC only for them", async () => {
+  const i = await command('roll', GM, { what: 'valeros::skill:stealth' });
+  assert.equal(i.calls.replies.length, 2);
+  assert.notEqual(i.calls.replies[0].flags, EPHEMERAL);
+  assert.equal(i.calls.replies[1].flags, EPHEMERAL);
+  assert.match(JSON.stringify(i.calls.replies[1].components), /dr:setdc:1/);
+  assert.deepEqual(dmed(), [GM2]);
+});
+
+test('a player rolling on their own: nothing of the GM to answer, so Set DC comes by DM', async () => {
+  const i = await command('roll', A, { what: 'skill:stealth' });
+  assert.equal(cardsIn(i).length, 0);
+  assert.deepEqual(dmed().sort(), [GM, GM2].sort());
+});
+
+test('a request whose DC is set already promises no Set DC', async () => {
+  const open = await command('request', GM);
+  const id = open.calls.replies[0].components[0].components[0].custom_id.split(':')[2];
+  await select(`dr:rqf:${id}:player`, [A]);
+  await select(`dr:rqf:${id}:group`, ['Skill']);
+  await select(`dr:rqf:${id}:rolls`, ['skill:stealth']);
+  await h.onModal(makeInteraction({ type: 'modal', customId: `dr:rqfdc:${id}`, userId: GM, channelId: 'kchan', fields: { dc0: '15', dc: '15' } }));
+  const sent = await press(`dr:rqf:${id}:send`, GM);
+  assert.equal(store.getRequest(1).dcs?.[0] ?? store.getRequest(1).dc, 15);
+  assert.equal(sent.calls.updates.at(-1).content, '✅ Request sent.');
 });
 
 test('setting the DC updates the private card in place', async () => {
@@ -174,6 +217,10 @@ test('the campaign can turn it off: DMs only', async () => {
   assert.equal(sent.calls.updates.at(-1).content, '✅ Request sent.');
   await press('dr:req:1', A);
   assert.equal(cardsIn(sent).length, 0);
+  assert.ok(dmed().includes(GM));
+  client.sent.length = 0;
+  const open = await command('roll', GM, { what: 'valeros::skill:stealth' });
+  assert.equal(cardsIn(open).length, 0, 'Set DC too');
   assert.ok(dmed().includes(GM));
 });
 
