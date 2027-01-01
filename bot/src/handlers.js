@@ -5,7 +5,7 @@ import { rollRollable, damagePartial, judge, penalty, readModifier, saveMultipli
 import { skillAction, actionEffect, defenseKey, secretCheck } from './skill-actions.js';
 import { createPrivateCards } from './private-cards.js';
 import { autoMode } from './advantage.js';
-import { publicRollEmbed, gmDmEmbed, gmButtons, revealText, targetLabel } from './embeds.js';
+import { publicRollEmbed, gmDmEmbed, gmButtons, dcButtons, revealText, targetLabel } from './embeds.js';
 import { createKingdomHandlers } from './kingdom-handlers.js';
 import { createMapHandlers } from './map-handlers.js';
 import { newDraft, formPayload, shownRolls, pickRolls, dcModal, readDcs, modifierModal, readModifiers, isFiltered, playersShown, coveredByTarget, openKeys, measureOf } from './request-form.js';
@@ -47,7 +47,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     if (worldId === undefined) throw new Error('isGm needs a campaign');
     return gmsOf(worldId).has(userId);
   }
-  /** Secret results, and rolls that need a DC, go to a GM in the channel, only they can see them (the campaign can turn it off: DMs). */
+  /** Secret results, and outcomes of rolls that need a DC, go to a GM in the channel, only they can see them (the campaign can turn it off: DMs). */
   const cards = createPrivateCards({ ephemeral: EPHEMERAL, now });
   const secretInChannel = (worldId) => snapshotOf(worldId)?.secretInChannel !== false;
   const cardInChannel = (roll) => (roll.secret || !!roll.needs) && secretInChannel(roll.worldId);
@@ -159,16 +159,19 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     return next.some((s, idx) => s !== sent[idx]) ? next : null;
   }
 
-  /** `own`: the roller is a GM who already has the result in front of them (its entry). */
+  /** `own`: a GM who already has the result in front of them (its entry). GMs who got it earlier keep theirs. */
   async function sendGmDms(roll, own = null) {
     const payload = dmPayload(roll);
     const inChannel = cardInChannel(roll);
+    const gmDms = [...(own ? [own] : []), ...(roll.gmDms ?? []).filter((s) => s.userId !== own?.userId)];
+    const has = new Set(gmDms.map((s) => s.userId));
+    // A reroll: the GM who judged the first roll has just been in the channel.
+    const door = (userId) => cards.requestDoor(roll.requestId, userId) ?? (roll.rerollOf ? cards.clickDoor(userId, roll.channelId) : null);
     const results = await Promise.allSettled(
       [...gmsOf(roll.worldId)]
-        .filter((userId) => userId !== own?.userId)
-        .map((userId) => sendToGm(`roll:${roll.id}`, userId, payload, inChannel ? cards.requestDoor(roll.requestId, userId) : null)),
+        .filter((userId) => !has.has(userId))
+        .map((userId) => sendToGm(`roll:${roll.id}`, userId, payload, inChannel ? door(userId) : null)),
     );
-    const gmDms = own ? [own] : [];
     for (const r of results) {
       if (r.status === 'fulfilled') gmDms.push(r.value);
       else log.warn?.(`[squire] GM DM failed: ${r.reason?.message ?? r.reason}`);
@@ -193,6 +196,17 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   /** Secret-check skill actions (Sense Motive, Lie) are always rolled secretly, whatever was asked. */
   const secretAction = (rollable) => !!skillAction(rollable?.skillAction)?.secret;
 
+  /** A message's rows with these buttons added, next to its own when there is room. */
+  function withButtons(rows, buttons) {
+    if (!buttons.length) return rows;
+    const at = rows.findIndex((r) => r.components.every((c) => c.type === 2) && r.components.length + buttons.length <= 5);
+    return at < 0 ? [...rows, row(...buttons)] : rows.map((r, idx) => (idx === at ? row(...r.components, ...buttons) : r));
+  }
+
+  /** Whether a button or pop-up came from the roll's own message in the channel, not from a GM's card. */
+  const onRollCard = (i, roll) => !!roll.askedOnCard && !!i.message && i.message.id === roll.messageId;
+  const cardRowsOf = (roll) => (roll.rerolled ? [] : roll.cardRows ?? []);
+
   /** Store a roll, post it (public or secret), DM GMs when relevant. */
   async function postRoll(i, partial, { worldId, actorId, secret = false, components = () => [], dmGms = true } = {}) {
     // The GM set the DC up front and the roll is public: show the outcome at once (never the DC).
@@ -215,15 +229,19 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       const actor = actorById(worldId, actorId);
       const embed = publicRollEmbed(roll, actor, actor ? snapshotAgeDays(snapshotOf(worldId)) : null, { userName: roll.userName });
       const comps = components(roll.id);
-      await i.reply({ embeds: [embed], ...(comps.length ? { components: comps } : {}) });
+      // It waits for a DC: the GM sets it right here, and hears the outcome then. Nothing to send them before.
+      const ask = dmGms && cardInChannel(roll) ? dcButtons(roll) : [];
+      const rows = withButtons(comps, ask);
+      await i.reply({ embeds: [embed], ...(rows.length ? { components: rows } : {}) });
       const msg = await i.fetchReply();
-      await store.updateRoll(roll.id, { messageId: msg.id, channelId: msg.channelId ?? roll.channelId });
+      await store.updateRoll(roll.id, { messageId: msg.id, channelId: msg.channelId ?? roll.channelId, ...(ask.length ? { askedOnCard: true, cardRows: comps } : {}) });
+      if (ask.length) return store.getRoll(roll.id);
     }
     // Nothing left for the GM to decide (no buttons) on a pre-judged public roll: no DM,
     // unless it repeats a once-per-turn kingdom activity (the GM DM says "already done this turn").
     const skipDm = preJudged && !roll.repeat && !(roll.leaderRoll > 1) && !gmButtons(store.getRoll(roll.id)).length;
     if ((dmGms || secret) && !skipDm) {
-      // A GM's own public roll that needs a DC: everyone has the roll, they get the card to judge it.
+      // A GM's own public roll that needed a DC: everyone has the roll, they get the card with its outcome.
       if (!secret && cardInChannel(roll) && isGm(i.user.id, worldId ?? null)) {
         own = await cards.showNow(`roll:${roll.id}`, i, dmPayload(store.getRoll(roll.id))).catch(() => null);
       }
@@ -716,13 +734,9 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
       secret: draft.secret,
       targetTokenId: draft.targetTokenId,
     };
-    const secret = draft.secret || draft.keys.some(secretCheck);
-    // A group check has a summary instead of a card per roll.
-    const openDc = !spec.everyone && !draft.targetTokenId && spec.slots.some((x) => x.dc === null);
-    const shown = secret ? 'Secret results' : openDc ? 'Rolls that need a DC' : null;
-    const here = shown && secretInChannel(draft.worldId);
+    const here = secretInChannel(draft.worldId) && (draft.secret || draft.keys.some(secretCheck));
     await sendRequest(i, draft.worldId, spec, async (payload) => {
-      await i.update({ content: `✅ Request sent.${here ? ` ${shown} show up here for 15 minutes, and by DM after that.` : ''}`, components: [] });
+      await i.update({ content: `✅ Request sent.${here ? ' Secret results show up here for 15 minutes, and by DM after that.' : ''}`, components: [] });
       return i.followUp(payload);
     });
     drafts.delete(id);
@@ -1520,6 +1534,7 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
   }
 
   async function applyJudgement(i, roll, value, fields) {
+    if (onRollCard(i, roll)) return judgeOnCard(i, roll, value, fields);
     await i.deferReply({ flags: EPHEMERAL });
     const result = judge(roll, value);
     let updated = await store.updateRoll(roll.id, { ...fields, ...result });
@@ -1527,6 +1542,27 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
     const asked = updated.damageAsked ? ` — asked for ${updated.degree === 3 && updated.hasCritical ? 'critical ' : ''}damage` : '';
     await i.editReply({ content: `**${result.outcome}**${asked}` });
     await refreshGmDms(updated);
+    if (!roll.askedOnCard) return;
+    // Judged from a GM's card: the roll in the channel has nothing to ask any more, and the other GMs hear of it.
+    try {
+      const channel = await client.channels.fetch(roll.channelId);
+      await channel.messages.edit(roll.messageId, { components: cardRowsOf(store.getRoll(roll.id)) });
+    } catch (err) {
+      log.warn?.(`[squire] could not remove the Set DC button: ${err?.message ?? err}`);
+    }
+    await sendGmDms(store.getRoll(roll.id));
+  }
+
+  /** The DC was set on the roll in the channel: its button goes, and the GM gets the outcome in a message of their own. */
+  async function judgeOnCard(i, roll, value, fields) {
+    if (roll.outcome) throw new UserError('That roll already has a DC.');
+    const result = judge(roll, value);
+    const judgedRoll = await store.updateRoll(roll.id, { ...fields, ...result }); // claim before anything is sent
+    await i.update({ components: cardRowsOf(judgedRoll) });
+    await autoAskDamage(judgedRoll);
+    const own = await cards.showNow(`roll:${roll.id}`, i, dmPayload(store.getRoll(roll.id))).catch(() => null);
+    await refreshGmDms(store.getRoll(roll.id));
+    await sendGmDms(store.getRoll(roll.id), own);
   }
 
   const buttonHandlers = {
@@ -1738,6 +1774,12 @@ export function createHandlers({ store, search = null, maps = null, gmIds, allow
 
     async setdc(i, id) {
       const roll = rollForGm(i, id);
+      // The creatures on the scene are for the GM's eyes, so they pick one on a card of their own.
+      if (onRollCard(i, roll) && (roll.outcome || roll.targetOptions?.length)) {
+        const own = await cards.reply(`roll:${id}`, i, dmPayload(roll));
+        await store.updateRoll(id, { gmDms: [own, ...(roll.gmDms ?? []).filter((s) => s.userId !== own.userId)] });
+        return;
+      }
       await i.showModal({
         title: `Set ${targetLabel(roll)}`,
         custom_id: `dr:dc:${id}`,

@@ -144,11 +144,10 @@ Players can also pick the creature on the roll itself with `/roll … target:`, 
 
 **Different GMs per campaign:** list a world's GMs under **Discord GMs for this campaign** in its setup window. Only they get that campaign's secret rolls and other GM messages, and only they can use its GM commands and buttons. Anyone the list leaves out is an ordinary player there, including the people in `GM_DISCORD_IDS`, who run every world that lists nobody. All campaigns still share one `FOUNDRY_TOKEN`, and anyone who has it can read or change any campaign's data on the bot, so give it only to GMs you trust.
 
-**Secret results and Set DC:** a GM sees the result of their own secret roll right in the channel, in a message only they can see. A public roll of theirs that needs a DC gets such a message too, with **Set DC**. The same goes for a `/request` they sent, if the player rolls within 15 minutes. Discord doesn't allow it otherwise, so everything else comes by DM: later rolls, rolls players start themselves, and results for the campaign's other GMs. These private messages give no notification and disappear when Discord restarts. To get DMs only, turn off **Show secret results and Set DC in the channel** in Squire's settings.
+**Secret results and Set DC:** a GM sees the result of their own secret roll right in the channel, in a message only they can see. The same goes for a secret `/request` they sent, if the player rolls within 15 minutes. Discord doesn't allow it otherwise, so other secret results come by DM: later rolls, secret rolls players start themselves, and results for the campaign's other GMs. A public roll that needs a DC has **Set DC** (or **Easy / Medium / Hard**) on it instead, at any time and with no DM first. Everyone sees the button, but only a GM can use it, and the outcome comes in a message only they can see; other GMs get it by DM. In a group check, set the DC in the request. These private messages give no notification and disappear when Discord restarts. To get DMs only, turn off **Show secret results and Set DC in the channel** in Squire's settings.
 
-**What players see:** results the dice decide on their own are public, such as Draw Steel tier and effect, "with Hope / with Fear", natural 20s, 5e attack crits and death saves. Anything that needs a DC stays private. Every roll is DM'd to each GM:
-- With a DC from `/request`, the DM shows the outcome.
-- Otherwise use **Set DC**, or **Easy / Medium / Hard** for Draw Steel tests.
+**What players see:** results the dice decide on their own are public, such as Draw Steel tier and effect, "with Hope / with Fear", natural 20s, 5e attack crits and death saves. The outcome against a DC the GM sets after the roll stays private:
+- Use **Set DC** on the roll, or **Easy / Medium / Hard** for Draw Steel tests. With a DC from `/request` there's nothing to set.
 - **Reveal outcome** posts only the outcome in the thread, never the DC.
 
 ## Tests

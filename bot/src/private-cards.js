@@ -1,4 +1,4 @@
-// GM results (secret ones, and rolls that need a DC) shown in the channel as "Only you can see this" messages instead of DMs.
+// GM results (secret ones, and the outcome of a DC they set in the channel) shown in the channel as "Only you can see this" messages instead of DMs.
 //
 // Discord only allows one through something that GM just did (a command, button or menu), and only for
 // 15 minutes after it; the message can be edited for as long. Such an action is a "door" here:
@@ -36,6 +36,12 @@ export function createPrivateCards({ ephemeral, now = Date.now }) {
     requestDoor(id, userId) {
       const door = requests.get(id);
       return open(door) && door.userId === userId ? door : null;
+    },
+
+    /** The door of a GM's last button or pop-up in this channel, while it's open. */
+    clickDoor(userId, channelId) {
+      const door = clicks.get(userId);
+      return open(door) && door.i.channelId === channelId ? door : null;
     },
 
     show,

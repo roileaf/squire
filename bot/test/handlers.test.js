@@ -36,6 +36,11 @@ const allText = (x) => JSON.stringify(x);
 
 beforeEach(() => setup());
 
+/** "Show secret results and Set DC in the channel" turned off: GMs get everything by DM. */
+async function dmsOnly() {
+  for (const { worldId } of worlds) await store.setSnapshot({ ...store.getSnapshot(worldId), secretInChannel: false });
+}
+
 /**
  * Build and send a /request through its form, as a GM would (the command has no options). Values use the
  * old option names: what…what4, dc (any roll without its own) and dc2…dc4, player/everyone, target,
@@ -145,6 +150,7 @@ test('RF5: request survives another campaign syncing; rolls in its own campaign'
 // --- Rolling ---
 
 test('public roll hides DC; GMs get a DM with Set DC', async () => {
+  await dmsOnly();
   const i = roll(A, { what: 'skill:athletics' });
   await h.onCommand(i);
   assert.ok(!isEphemeral(i.calls.replies[0]));
@@ -188,6 +194,7 @@ test('GM can roll as any PC; player cannot', async () => {
 
 test('DM failure does not block the roll', async () => {
   await setup({ failDmFor: new Set([GM]) });
+  await dmsOnly();
   const i = roll(A, { what: 'skill:athletics' });
   await h.onCommand(i);
   assert.ok(!isEphemeral(i.calls.replies[0]));
@@ -232,6 +239,7 @@ test('strike card has no damage buttons; damage (via request buttons) is owner/G
 });
 
 test('Set DC → outcome in DMs; Reveal posts outcome only, once', async () => {
+  await dmsOnly();
   await h.onCommand(roll(A, { what: 'skill:athletics' }));
   const early = btn('dr:reveal:1', GM);
   await h.onButton(early);
@@ -256,7 +264,30 @@ test('Set DC → outcome in DMs; Reveal posts outcome only, once', async () => {
   assert.equal(client.channelMessages.length, 1);
 });
 
+test('Draw Steel test: Easy, Medium and Hard are on the roll; the outcome is only for the GM who picks', async () => {
+  const p = roll(A, { what: 'test:might' }, { channelId: 'dchan' });
+  await h.onCommand(p);
+  for (const level of ['easy', 'medium', 'hard']) assert.ok(allText(p.calls.replies[0].components).includes(`dr:diff:1:${level}`));
+  assert.equal(client.sent.length, 0);
+  const press = (userId) => {
+    const i = makeInteraction({ type: 'button', customId: 'dr:diff:1:hard', userId, channelId: 'dchan' });
+    i.message.id = store.getRoll(1).messageId;
+    return i;
+  };
+  const player = press(A);
+  await h.onButton(player);
+  assert.ok(isEphemeral(player.calls.replies[0]));
+  assert.equal(store.getRoll(1).difficulty, undefined);
+  const gm = press(GM);
+  await h.onButton(gm);
+  assert.equal(store.getRoll(1).outcome, 'Failure');
+  assert.ok(!allText(gm.calls.updates[0].components).includes('dr:diff'));
+  assert.ok(isEphemeral(gm.calls.replies[0]));
+  assert.match(allText(gm.calls.replies[0].embeds), /Failure/);
+});
+
 test('Draw Steel test: GM sets difficulty from the DM', async () => {
+  await dmsOnly();
   await h.onCommand(roll(A, { what: 'test:might' }, { channelId: 'dchan' }));
   assert.ok(allText(client.sent[0].payload.components).includes('dr:diff:1:hard'));
   const player = btn('dr:diff:1:hard', A);
@@ -726,7 +757,7 @@ test('roll card offers a Hero Point reroll when the PC has Hero Points', async (
   assert.ok(allText(i.calls.replies[0].components).includes('dr:hero:1'));
   const e = roll(B, { what: 'save:will' }); // Ezren: no Hero Points synced
   await h.onCommand(e);
-  assert.equal(e.calls.replies[0].components, undefined);
+  assert.ok(!allText(e.calls.replies[0].components).includes('dr:hero'));
   const s = roll(A, { what: 'skill:athletics', secret: true });
   await h.onCommand(s);
   assert.equal(s.calls.replies[0].components, undefined);
@@ -765,7 +796,7 @@ test('Hero Point reroll: new roll replaces the old, spends the point, only once'
   assert.equal(re.modifier, 1);
   assert.equal(store.getRoll(1).rerolled, true);
   assert.deepEqual(press.calls.messageEdits[0].components, []);
-  assert.equal(press.calls.replies[0].components, undefined); // a reroll can't be rerolled
+  assert.ok(!allText(press.calls.replies[0].components).includes('dr:hero')); // a reroll can't be rerolled
   assert.match(press.calls.replies[0].embeds[0].description, /Hero Point reroll/);
   const [action] = store.pendingActions('kingmaker');
   assert.equal(action.type, 'heroPoint');
@@ -782,7 +813,7 @@ test('spent Hero Point is counted until Foundry syncs: no more reroll buttons at
   await h.onButton(makeInteraction({ type: 'button', customId: 'dr:hero:1', userId: A, channelId: 'kchan' }));
   const next = roll(A, { what: 'skill:athletics' });
   await h.onCommand(next);
-  assert.equal(next.calls.replies[0].components, undefined);
+  assert.ok(!allText(next.calls.replies[0].components).includes('dr:hero'));
 });
 
 test('/hero: GM gives a player a Hero Point, queued for Foundry and counted before it syncs', async () => {
@@ -1252,13 +1283,15 @@ test('Trip MAP variant and a critical failure that knocks the roller prone', asy
 });
 
 test('Escape vs a target without a synced Athletics: the GM sets the DC', async () => {
-  await h.onCommand(roll(A, { what: 'action:escape-athletics', target: 't1' }));
+  const i = roll(A, { what: 'action:escape-athletics', target: 't1' });
+  await h.onCommand(i);
   assert.equal(store.getRoll(1).dc, undefined);
   assert.equal(store.getRoll(1).skillAction, 'escape-athletics');
-  assert.match(allText(client.sent.at(-1).payload.components), /dr:setdc:1/);
+  assert.match(allText(i.calls.replies[0].components), /dr:setdc:1/);
 });
 
 test('Grapple vs a target without a synced Fortitude: GM sets the DC, then the effect shows', async () => {
+  await dmsOnly();
   await h.onCommand(roll(A, { what: 'action:grapple', target: 't1' }));
   assert.equal(store.getRoll(1).outcome, undefined);
   assert.match(allText(client.sent.at(-1).payload.components), /dr:setdc:1/);
@@ -1520,6 +1553,7 @@ test('/roll form offers a target for a skill action (its DC comes from the creat
 });
 
 test('skill action without a target: the GM DM offers the scene creatures; picking one sets its DC', async () => {
+  await dmsOnly();
   await h.onCommand(roll(A, { what: 'action:trip' }));
   const dm = client.sent.at(-1).payload;
   const menu = menuIn(dm, 'dr:tgt:1');

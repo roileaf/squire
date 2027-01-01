@@ -11,7 +11,7 @@
       },
       "SecretInChannel": {
         "Name": "Show secret results and Set DC in the channel",
-        "Hint": "GMs see secret results, and public rolls that need a DC, in the Discord channel as messages only they can see. This works for their own rolls and for requests they sent that are answered within 15 minutes. Those messages disappear when Discord restarts. Everything else comes by DM. Off: always by DM."
+        "Hint": "GMs see the results of their own secret rolls, and of secret requests answered within 15 minutes, in the Discord channel as messages only they can see. Public rolls that need a DC have a Set DC button that only GMs can use, and the outcome is shown only to them. Private messages disappear when Discord restarts. Other secret results come by DM. Off: always by DM."
       },
       "KingdomSync": {
         "Name": "Sync the Kingmaker kingdom to Discord",

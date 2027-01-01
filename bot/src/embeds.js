@@ -408,10 +408,18 @@ export function ordinal(n) {
   return `${n}${teen ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 }
 
+/** What judges a roll that waits for the GM: Set DC, or Easy / Medium / Hard. None once it's judged. */
+export function dcButtons(roll) {
+  if (judged(roll) || roll.rerolled) return [];
+  if (roll.needs === 'dc') return [button(`dr:setdc:${roll.id}`, `Set ${targetLabel(roll)}`, 1, '🎯')];
+  if (roll.needs !== 'difficulty') return [];
+  return [button(`dr:diff:${roll.id}:easy`, 'Easy', 3), button(`dr:diff:${roll.id}:medium`, 'Medium', 1), button(`dr:diff:${roll.id}:hard`, 'Hard', 4)];
+}
+
 export function gmButtons(roll) {
   if (roll.rerolled) return []; // superseded by the Hero Point reroll
   const buttons = [];
-  if (!judged(roll) && roll.needs === 'dc') buttons.push(button(`dr:setdc:${roll.id}`, `Set ${targetLabel(roll)}`, 1, '🎯'));
+  if (roll.needs === 'dc') buttons.push(...dcButtons(roll));
   if (judged(roll) && roll.hasDamage && roll.degree >= 2 && !roll.damageAsked) {
     // The outcome decides: a critical success asks for critical damage, any other hit for normal damage.
     const crit = roll.degree === 3 && roll.hasCritical;
@@ -423,9 +431,7 @@ export function gmButtons(roll) {
       buttons.push(crit ? button(`dr:askdmg:${roll.id}:critical`, 'Ask for critical damage', 1, '💥') : button(`dr:askdmg:${roll.id}:normal`, 'Ask for damage', 1, '🩸'));
     }
   }
-  if (!judged(roll) && roll.needs === 'difficulty') {
-    buttons.push(button(`dr:diff:${roll.id}:easy`, 'Easy', 3), button(`dr:diff:${roll.id}:medium`, 'Medium', 1), button(`dr:diff:${roll.id}:hard`, 'Hard', 4));
-  }
+  if (roll.needs === 'difficulty') buttons.push(...dcButtons(roll));
   if (judged(roll) && !roll.secret && !roll.revealed) buttons.push(button(`dr:reveal:${roll.id}`, 'Reveal outcome', 2, '📢'));
   const effect = actionEffect(roll);
   const conds = effect?.target ?? effect?.self;
