@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.20
+
+Update the bot. The Foundry module only has a new description for the setting.
+
+- **Set DC is on the roll itself**, next to Reroll, instead of in a second message for the GM. It works at any time and for every player's roll that needs a DC, also ones they start with `/roll`, and no DM is sent first. Draw Steel tests have **Easy / Medium / Hard** there.
+- Everyone sees the button, but only a GM can use it. The outcome comes in a message only that GM can see, with **Reveal outcome** and the damage buttons. The campaign's other GMs get it by DM.
+- For a skill action without a target, such as Trip, **Set DC** opens a private message first, where the GM can pick the creature instead. Players don't see that list.
+- After a reroll, the GM who set the DC sees the new outcome in the channel too.
+- Secret rolls and group checks work as before. With **Show secret results and Set DC in the channel** turned off, everything still comes by DM.
+
 ## 1.1.19
 
 Update the bot. The Foundry module only has a new name and description for the setting.
