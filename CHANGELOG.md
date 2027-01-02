@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.23
+
+Update the bot and the Foundry module. For [Squire in Claude](https://github.com/roileaf/squire/blob/main/bot/README.md#squire-in-claude-optional), also remove the connector in Claude and add it again, so that Claude sees the new options.
+
+- **Answers in a card**: in Claude, Squire's answer now comes in a card with a **Copy scene** button that leaves out the notes for you. Claude no longer writes the whole answer out again, so long answers arrive sooner. Apps that can't show cards get the answer as text.
+- **Your conversations in a list**: write "show my Squire conversations" in Claude and tap the one you want. Squire remembers the conversation used last, so you only name one to switch.
+- **Foundry data for questions from Claude**: Squire now gets the linked characters (with HP, gear and spells), who is on the shared map, and rules your message names in full. It works with Foundry closed too, from the last sync. It only reads: nothing changes in Foundry. Journals don't go along.
+- **Pictures from your own ComfyUI** (optional, off by default): ask in Claude for "a picture on Squire of the old mill at night". Set `COMFY_URL` and `COMFY_WORKFLOW` in the bot's `.env`, as in step 6 of the instructions.
+
 ## 1.1.22
 
 Update the bot and the Foundry module.
