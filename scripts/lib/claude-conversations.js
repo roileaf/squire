@@ -17,6 +17,29 @@ export function threadFor(turns, conversation, history) {
   return [...past, ...turns.filter((t) => !t.savedIn)];
 }
 
+const bare = (text) => String(text ?? '').replace(/\s+/g, '');
+
+/**
+ * The window after messages were written elsewhere (in Claude's apps), or null when it has them all.
+ * Answers it already shows are kept as they are, with their links and sources.
+ */
+export function caughtUp(turns, conversation, history) {
+  let from = 0;
+  let fresh = false;
+  // By the answer: a quick button's question is saved in other words than the window shows.
+  const thread = threadFor(turns, conversation, history).map((turn) => {
+    if (!turn.savedIn) return turn;
+    const at = turns.findIndex((t, i) => i >= from && t.savedIn === conversation && bare(t.answer) === bare(turn.answer));
+    if (at < 0) {
+      fresh = true;
+      return turn;
+    }
+    from = at + 1;
+    return turn.more && !turns[at].more ? { ...turns[at], more: true } : turns[at];
+  });
+  return fresh ? thread : null;
+}
+
 const MAX_SHOWN = 30;
 
 /** The turns to keep on screen: the oldest go first, but only those a Claude conversation holds. */

@@ -357,3 +357,27 @@ test('a chat is brought in with a name and its text; answers say whether they we
   assert.equal(res.headers['x-squire-saved'], '0');
   assert.match(res.headers['access-control-expose-headers'], /x-squire-saved/);
 });
+
+test('added chats are listed and updated with the whole chat', async () => {
+  const seen = [];
+  const app = await server(fake({
+    addedChats: async () => ({ chats: [{ id: 'a', title: 'T', start: 'GM: hi', length: 6 }] }),
+    updateChat: async (u) => { seen.push(u); return { id: u.id, added: 2 }; },
+  }));
+  const get = (headers) => app.inject({ method: 'GET', url: '/api/assistant/chats', headers });
+  assert.equal((await get({})).statusCode, 401);
+  assert.equal((await get(auth)).json().chats[0].id, 'a');
+  const post = (payload, headers = auth) => app.inject({ method: 'POST', url: '/api/assistant/chats/a', headers, payload });
+  assert.equal((await post({ text: 't' }, {})).statusCode, 401);
+  assert.equal((await post({})).statusCode, 400);
+  const big = 'א'.repeat(900_000);
+  assert.deepEqual((await post({ text: big })).json(), { id: 'a', added: 2 });
+  assert.deepEqual([seen[0].id, seen[0].text.length], ['a', big.length]);
+});
+
+test('the history route passes on what the window has already', async () => {
+  const seen = [];
+  const app = await server(fake({ conversationHistory: async (id, since) => { seen.push(since); return { at: 5, unchanged: true }; } }));
+  for (const q of ['', '?since=5', '?since=x']) await app.inject({ method: 'GET', url: '/api/assistant/conversations/a/history' + q, headers: auth });
+  assert.deepEqual(seen, [null, 5, null]);
+});

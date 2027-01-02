@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { chatText, matchChats, parseChats, readExport, readExports } from './claude-export.js';
+import { addedAs, chatText, matchChats, parseChats, readExport, readExports } from './claude-export.js';
 
 const msg = (sender, text, extra = {}) => ({ uuid: text, sender, text: '', content: [{ type: 'text', text }], ...extra });
 const chat = (name, updated_at, chat_messages) => ({ uuid: name, name, updated_at, chat_messages });
@@ -104,4 +104,19 @@ test('search matches the name first and then the text, any case', () => {
   const chats = [{ name: 'Recipes', messages: [{ text: 'like OLEG makes' }] }, { name: 'Oleg plot', messages: [] }, { name: 'Taxes', messages: [] }];
   assert.deepEqual(matchChats(chats, ' oleg ').map((c) => c.name), ['Oleg plot', 'Recipes']);
   assert.equal(matchChats(chats, '').length, 3);
+});
+
+test('finds the conversation a chat was added as, and whether the chat has grown', () => {
+  const m = (who, text) => ({ who, text });
+  const messages = [m('gm', 'Who?'), m('claude', 'Oleg.')];
+  const saved = { id: 'a', title: 'Dana', start: 'GM: Who?\n\nClaude: Oleg.', length: 23 };
+  assert.deepEqual(addedAs({ name: 'Dana', messages }, [saved]), { id: 'a', title: 'Dana', grown: false });
+  assert.deepEqual(addedAs({ name: 'Renamed', messages: [...messages, m('gm', 'why?')] }, [saved]), { id: 'a', title: 'Dana', grown: true });
+  assert.equal(addedAs({ name: 'Dana', messages: [m('gm', 'Other')] }, [saved]), null);
+  assert.equal(addedAs({ name: 'Dana', messages }, []), null);
+  // Two chats that start with the same long prompt: the one with this name.
+  const prompt = 'p'.repeat(3000);
+  const start = ('GM: ' + prompt).slice(0, 2000);
+  const both = [{ id: 'b', title: 'Bo', start, length: 3004 }, { id: 'c', title: 'Cy', start, length: 3004 }];
+  assert.equal(addedAs({ name: 'Cy', messages: [m('gm', prompt)] }, both).id, 'c');
 });

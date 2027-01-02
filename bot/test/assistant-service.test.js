@@ -952,3 +952,26 @@ test('without chosen folders no conversation can be listed, previewed or continu
   await assert.rejects(collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'x' })), (e) => e.status === 404);
   assert.equal(prompts.length, 0);
 });
+
+test('a chat is updated on the conversation model, never while it is open or being answered', async () => {
+  const place = { id: 'good', cwd: '/k', root: '/k', files: [] };
+  const seen = [];
+  let open = true;
+  const { assistant, gate } = setup({ conversations: { get: async () => place, isOpen: async () => open, chats: async () => [{ id: 'good' }], update: async (u) => { seen.push(u); return { id: u.id, added: 3 }; } } });
+  const update = () => assistant.updateChat({ id: 'good', text: 't' });
+  assert.deepEqual(await assistant.addedChats(), { chats: [{ id: 'good' }] });
+  await assert.rejects(update(), (e) => e.status === 409 && /Close/.test(e.message));
+  open = false;
+  let release;
+  gate.wait = new Promise((r) => { release = r; });
+  const answer = collect(assistant.ask({ world: 'w1', question: 'q', conversation: 'good' }));
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(update(), (e) => e.status === 409);
+  release();
+  await answer;
+  assert.deepEqual(await update(), { id: 'good', added: 3 });
+  assert.deepEqual(seen, [{ id: 'good', text: 't', model: 'opus' }]);
+  const none = setup().assistant;
+  assert.deepEqual(await none.addedChats(), { chats: [] });
+  await assert.rejects(none.updateChat({ id: 'x', text: 't' }), (e) => e.status === 404);
+});

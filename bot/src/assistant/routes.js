@@ -102,7 +102,11 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
   // The GM's Claude Code conversations from the folders chosen in the bot's .env.
   app.get('/api/assistant/conversations', { preHandler: requireAuth }, guard(async () => assistant.conversations()));
   app.get('/api/assistant/conversations/:id', { preHandler: requireAuth }, guard(async (req) => assistant.conversationPreview(req.params.id)));
-  app.get('/api/assistant/conversations/:id/history', { preHandler: requireAuth }, guard(async (req) => assistant.conversationHistory(req.params.id)));
+  app.get('/api/assistant/conversations/:id/history', { preHandler: requireAuth }, guard(async (req) => {
+    // What the window has already, so an open window can ask often.
+    const since = Number(req.query?.since);
+    return assistant.conversationHistory(req.params.id, since > 0 ? since : null);
+  }));
 
   // A chat from Claude's data export, to continue as a conversation in the campaign folder.
   app.post('/api/assistant/conversations', { preHandler: requireAuth, bodyLimit: 4 * MAX_CHAT }, guard(async (req, reply) => {
@@ -110,6 +114,14 @@ export function registerAssistantRoutes(app, { assistant, requireAuth }) {
     const chat = text(req.body?.text, MAX_CHAT);
     if (!name || !chat) return bad(reply, 'name and text are required');
     return assistant.importChat({ name: name.trim(), text: chat });
+  }));
+
+  // The chats already added, and the new messages of one of them from a newer export.
+  app.get('/api/assistant/chats', { preHandler: requireAuth }, guard(async () => assistant.addedChats()));
+  app.post('/api/assistant/chats/:id', { preHandler: requireAuth, bodyLimit: 4 * MAX_CHAT }, guard(async (req, reply) => {
+    const chat = text(req.body?.text, MAX_CHAT);
+    if (!chat) return bad(reply, 'text is required');
+    return assistant.updateChat({ id: req.params.id, text: chat });
   }));
 
   app.post('/api/assistant/summary', { preHandler: requireAuth }, guard(async (req, reply) => {

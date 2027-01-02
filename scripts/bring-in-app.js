@@ -1,7 +1,7 @@
 import { MODULE_ID, getSetting } from './settings.js';
 import { botRequest } from './api.js';
 import { findChat, pinOf, saveChat } from './assistant-gather.js';
-import { chatText, matchChats, readExports } from './lib/claude-export.js';
+import { addedAs, chatText, matchChats, readExports } from './lib/claude-export.js';
 import { PINNED_SHARE, estimateTokens } from './lib/assistant-context.js';
 import { escapeHtml } from './lib/assistant-notes.js';
 
@@ -39,6 +39,7 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
       continueCode: BringInApp.#onContinueCode,
       previewChat: BringInApp.#onPreviewChat,
       openChat: BringInApp.#onOpenChat,
+      updateChat: BringInApp.#onUpdateChat,
     },
   };
 
@@ -65,6 +66,8 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
   /** The chat being made into a conversation, and those already made. */
   #starting = null;
   #added = new Set();
+  /** Conversations on the bot that were made from a chat: [{ id, title, start, length }]. */
+  #known = [];
 
   /** onDone gets a saved conversation as a pin; onConnect gets { id, title } of one to continue. */
   constructor({ onDone, onConnect, ...options } = {}) {
@@ -91,6 +94,7 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
           date: day(c.at),
           starting: this.#starting === c,
           added: this.#added.has(c),
+          known: addedAs(c, this.#known),
           preview: this.#chatPreview === c ? labelled(c.messages.slice(-PREVIEW_MESSAGES).map((m) => ({ ...m, text: m.text.slice(0, PREVIEW_CHARS) }))) : null,
         })),
         more: found.length > shown.length ? format('ChatMore', { shown: shown.length, total: found.length }) : '',
@@ -145,11 +149,17 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
     await this.#show('chat', 'chatList');
     try {
       this.#chats = await readExports(files);
+      await this.#loadKnown();
     } catch (err) {
       this.#chatError = err?.code ? t(err.code) : String(err?.message ?? err);
     }
     this.#reading = false;
     this.#show('chat', 'chatList');
+  }
+
+  /** Which chats the bot has already; none from a bot that is too old to update them. */
+  async #loadKnown() {
+    this.#known = await botRequest('GET', '/api/assistant/chats').then((r) => r.chats ?? [], () => []);
   }
 
   static #onRefreshCode() {
@@ -206,6 +216,30 @@ export class BringInApp extends HandlebarsApplicationMixin(ApplicationV2) {
       await this.#onConnect?.(made);
       ui.notifications.info(format('Added', { name: made.title }));
       this.#added.add(chat);
+      await this.#loadKnown();
+    } catch (err) {
+      ui.notifications.error(`Squire: ${err?.message ?? err}`);
+    } finally {
+      this.#saving = false;
+      this.#starting = null;
+      this.#show('chatList');
+    }
+    this.#loadCode();
+  }
+
+  /** Adds only the chat's new messages to the conversation made from it, and continues that one. */
+  static async #onUpdateChat(event, target) {
+    const chat = this.#chats?.[Number(target.dataset.index)];
+    const known = chat && addedAs(chat, this.#known);
+    if (!known || this.#saving) return;
+    this.#saving = true;
+    this.#starting = chat;
+    this.#show('chatList');
+    try {
+      const { added } = await botRequest('POST', `/api/assistant/chats/${encodeURIComponent(known.id)}`, { text: chatText(chat.messages, CHAT_CHARS) });
+      await this.#onConnect?.({ id: known.id, title: known.title });
+      ui.notifications.info(added ? format('Updated', { name: known.title, count: added }) : format('NothingNew', { name: known.title }));
+      await this.#loadKnown();
     } catch (err) {
       ui.notifications.error(`Squire: ${err?.message ?? err}`);
     } finally {

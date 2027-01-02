@@ -5,7 +5,8 @@
       <span class="name" dir="auto" data-tooltip="{{title}}">{{title}}</span>
       <time>{{date}}</time>
       <button type="button" data-action="previewChat" data-index="{{index}}" aria-expanded="{{#if preview}}true{{else}}false{{/if}}">{{localize "SQUIRE.Assistant.BringIn.Preview"}}</button>
-      <button type="button" data-action="openChat" data-index="{{index}}" {{#if starting}}disabled{{/if}}>{{#if starting}}<i class="fa-solid fa-spinner fa-spin"></i> {{localize "SQUIRE.Assistant.BringIn.Loading"}}{{else if added}}<i class="fa-solid fa-check"></i> {{localize "SQUIRE.Assistant.BringIn.AddAgain"}}{{else}}<i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Open"}}{{/if}}</button>
+      {{#if known}}<button type="button" data-action="updateChat" data-index="{{index}}" data-tooltip="{{localize "SQUIRE.Assistant.BringIn.UpdateHint"}}" {{#if starting}}disabled{{else unless known.grown}}disabled{{/if}}>{{#if known.grown}}<i class="fa-solid fa-rotate"></i> {{localize "SQUIRE.Assistant.BringIn.Update"}}{{else}}<i class="fa-solid fa-check"></i> {{localize "SQUIRE.Assistant.BringIn.UpToDate"}}{{/if}}</button>{{/if}}
+      <button type="button" data-action="openChat" data-index="{{index}}" {{#if starting}}disabled{{/if}}>{{#if starting}}<i class="fa-solid fa-spinner fa-spin"></i> {{localize "SQUIRE.Assistant.BringIn.Loading"}}{{else if known}}{{localize "SQUIRE.Assistant.BringIn.AddCopy"}}{{else if added}}<i class="fa-solid fa-check"></i> {{localize "SQUIRE.Assistant.BringIn.AddAgain"}}{{else}}<i class="fa-solid fa-file-import"></i> {{localize "SQUIRE.Assistant.BringIn.Open"}}{{/if}}</button>
     </div>
     {{#if preview}}<blockquote class="squire-claude-preview">{{#each preview}}<p dir="auto"><strong>{{who}}:</strong> {{text}}</p>{{/each}}</blockquote>{{/if}}
     {{else}}

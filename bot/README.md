@@ -92,9 +92,66 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 - **The window:** its ⋮ menu has **End session and summarise**, **Options** and **Story compendiums**. **Copy scene** under a passage written for the players copies it without your notes. Hover over the model's name for the token counts.
 - **Conversations:** typing a question continues the open conversation (the last 6 answers go along, within a size limit); quick buttons and **New chat** start a new one. It is kept in the Foundry window until you reload, not on the bot (one saved in a Claude conversation comes back). **Copy all** copies the conversation, to paste into Claude.
 - **Claude conversations** (picker at the top of the window; the button next to it adds more): continue a conversation from Claude Desktop's Code tab or the `claude` command, once `ASSISTANT_CLAUDE_FOLDERS` is set. It must be on the bot's computer, under the user that runs the bot. Each question and answer is saved in it, and the window shows the latest 30 when you open it or pick another conversation; the live game context that goes along is used for that answer only. Claude follows the folder's `CLAUDE.md` and can read (never change) files in that folder, and nothing outside it. While the conversation is open in Claude, or another answer is being written to it, the question is answered from a copy and not saved. These questions always use Claude, never a local model: `opus` with Deep (`ASSISTANT_MODEL_CHAT`; what you get when you pick a conversation) and `ASSISTANT_MODEL_DEEP` with Fast, which is quicker but follows the conversation less closely. A long conversation costs more of your plan.
-- **Chats from Claude's Chat tab** have no such access: choose the file from claude.ai's data export and add a chat. It is saved as a file in `chats` in the first campaign folder, and a conversation is started that has read it (the last 100,000 characters; Claude looks up the rest in the file). Put the project's instructions in `CLAUDE.md` and its files in the same folder. Without a campaign folder the chat is saved in the GM-only Claude Conversations journal and pinned, as is a pasted summary.
+- **Chats from Claude's Chat tab** have no such access: choose the file from claude.ai's data export and add a chat. It is saved as a file in `chats` in the first campaign folder, and a conversation is started that has read it (the last 100,000 characters; Claude looks up the rest in the file). To bring in what you wrote there later, export again and press **Update** on that chat: only the new messages are added to the same conversation, and your questions from Foundry stay in it (close it in Claude first). Put the project's instructions in `CLAUDE.md` and its files in the same folder. Without a campaign folder the chat is saved in the GM-only Claude Conversations journal and pinned, as is a pasted summary.
+- **Squire in Claude** (optional): send messages to these conversations from Claude's own apps, also on your phone. See [Squire in Claude](#squire-in-claude-optional).
 - A mistake in the assistant settings never stops the bot: the log says `Live assistant disabled: <reason>` and everything else keeps working.
 
+## Squire in Claude (optional)
+
+Say "send this on Squire" in any Claude chat, also on your phone. Your message goes to one of your Claude conversations on the bot, Squire answers, and Claude shows that answer. Both are saved in the conversation, and an open assistant window in Foundry shows them within seconds. The journals, scene and story passages that Foundry sends with a question don't go along.
+
+You need the live assistant with `ASSISTANT_CLAUDE_FOLDERS` set and at least one conversation, a domain name that points to your home (a free [DuckDNS](https://www.duckdns.org) one works), and a router where you can forward a port. Claude's servers contact the bot, not your phone, and only on port 443. The bot's computer has to be on.
+
+1. **Make a key.** Run this and copy what it prints:
+
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+   Put it in the bot's `.env` and restart the bot. The log then says `Claude connector on 127.0.0.1:8788/mcp`.
+
+   ```
+   CONNECTOR_KEY=the key you copied
+   ```
+
+   Whoever has this key can read and write in your Claude conversations. Don't share it or use it for anything else.
+
+2. **Put a web server with https in front of it.** With [Caddy](https://caddyserver.com), this is the whole `Caddyfile`. Use your own domain name:
+
+   ```
+   your-name.duckdns.org {
+   	@claude {
+   		path /mcp
+   		remote_ip 160.79.104.0/21 153.61.216.0/21
+   	}
+   	handle @claude {
+   		reverse_proxy 127.0.0.1:8788
+   	}
+   	handle {
+   		respond 404
+   	}
+   }
+   ```
+
+   Only the connector is public this way, and only for [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses). Check that page if Claude can't connect, as they can change. Never publish the bot's own port (8787).
+
+3. **Forward port 443** (TCP) on your router to the computer that runs Caddy, and allow Caddy in its firewall. From a browser, `https://your-name.duckdns.org/mcp` should then show an empty "not found" page: that is right, because you aren't Claude.
+
+4. **Add it in Claude.** In Claude's settings, open **Connectors** and add a custom connector:
+   - Name: Squire
+   - Address: `https://your-name.duckdns.org/mcp`
+   - Sign-in method: API key, with the key from step 1. If it asks for a header name, use `x-api-key`.
+
+5. **Use it.** In a Claude chat, write: *Send this on Squire, in the Dana conversation: I open the door.* Choose **Allow always** when Claude asks for permission. To go on without repeating it, add: *From now on, send every message of mine there until I say stop.*
+
+If it doesn't work:
+- **Claude can't connect:** the port isn't open, your internet provider blocks 443, or your router hides where a connection came from. To check the last one, take out the `remote_ip` line for a moment; the key still protects it.
+- **It asks which conversation you mean:** use the whole name, as shown in the assistant window's picker.
+- **Claude doesn't use Squire:** turn the connector on in that chat's tools menu.
+- **The answer wasn't saved:** the conversation is open in Claude's Code tab. Close it there.
+- **It is slow:** Claude writes out Squire's whole answer again, so a long answer takes about twice as long. If Squire needs more than three minutes, Claude is told to ask for the answer again, and your message isn't sent twice.
+
+To stop, remove the port forward, or take `CONNECTOR_KEY` out of `.env` and restart the bot.
 ## Hosting notes
 
 - The bot keeps everything in `DATA_DIR/store.json`. On Fly, Railway and similar hosts, mount a persistent volume there.

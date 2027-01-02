@@ -398,6 +398,25 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     return conversations.create({ name, text });
   }
 
+  /** The conversations made from a chat, to recognise that chat in a newer export. */
+  async function addedChats() {
+    return { chats: (await conversations?.chats()) ?? [] };
+  }
+
+  /** Adds the new messages of a chat to the conversation made from it: { id, added }. */
+  async function updateChat({ id, text }) {
+    if (!conversations) throw new AssistantError('Set ASSISTANT_CLAUDE_FOLDERS on the bot first.', 404);
+    if (answering.has(id)) throw new AssistantError('An answer is being written in this conversation. Try again when it is done.', 409);
+    answering.add(id);
+    try {
+      if (await conversations.isOpen(id)) throw new AssistantError('This conversation is open in Claude. Close it there and try again.', 409);
+      // The model that answers in it: it has to fit the whole conversation.
+      return await conversations.update({ id, text, model: models.chat ?? models.deep });
+    } finally {
+      answering.delete(id);
+    }
+  }
+
   /** The GM's Claude conversations that can be continued, and whether any folder was chosen for them. */
   async function listConversations() {
     return { configured: !!conversations, conversations: (await conversations?.list()) ?? [] };
@@ -411,8 +430,8 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
   }
 
   /** What was asked and answered in one of them, to show again in the window. */
-  async function conversationHistory(id) {
-    const history = await conversations?.history(id);
+  async function conversationHistory(id, since = null) {
+    const history = await conversations?.history(id, since);
     if (!history) throw new AssistantError("That Claude conversation isn't available on the bot.", 404);
     return history;
   }
@@ -487,5 +506,5 @@ export function createAssistant({ client, voice, makeDecoder, transcriber, sttPr
     await transcript.flush?.();
   }
 
-  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, conversationHistory, importChat, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
+  return { channels, listen, stop, clear, vocabulary, status, ask, conversations: listConversations, conversationPreview, conversationHistory, importChat, addedChats, updateChat, summary, onVoiceStateUpdate, onCommand, flush, sttCheck, sttControl, close: shutdown };
 }

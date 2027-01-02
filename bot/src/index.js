@@ -8,6 +8,7 @@ import { buildServer } from './http.js';
 import { createHandlers } from './handlers.js';
 import { canReadMessages } from './typed-rolls.js';
 import { readAssistantConfig, startAssistant } from './assistant/startup.js';
+import { connectorConfig, createConnector } from './connector.js';
 
 if (insideFoundryModule(process.cwd()) && process.env.ALLOW_INSIDE_FOUNDRY !== '1') {
   console.error(
@@ -65,6 +66,22 @@ const app = buildServer({
 await app.listen({ port: config.port, host: '0.0.0.0' });
 console.log(`[squire] HTTP API listening on :${config.port}`);
 
+// Claude's apps reach this through a web server on this computer; a problem here never stops the bot.
+let connector = null;
+try {
+  const ccfg = connectorConfig(process.env);
+  if (ccfg && !assistant) console.warn('[squire] CONNECTOR_KEY is set, but the assistant is off: no connector.');
+  if (ccfg && assistant) {
+    // With several campaigns it can't tell whose table talk to send along.
+    const world = () => (store.listSnapshots().length === 1 ? store.listSnapshots()[0].worldId : '');
+    connector = createConnector({ assistant, key: ccfg.key, world });
+    await connector.listen({ port: ccfg.port, host: '127.0.0.1' });
+    console.log(`[squire] Claude connector on 127.0.0.1:${ccfg.port}/mcp`);
+  }
+} catch (err) {
+  console.warn(`[squire] Claude connector disabled: ${err?.message ?? err}`);
+}
+
 const guarded = (fn) => async (...args) => {
   try {
     await fn(...args);
@@ -108,6 +125,7 @@ const shutdown = async () => {
   // A transcriber the bot runs goes down with it (the whole process tree).
   await assistant?.close?.().catch(() => {});
   await client.destroy();
+  await connector?.close().catch(() => {});
   await app.close();
   process.exit(0);
 };

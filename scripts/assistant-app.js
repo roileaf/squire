@@ -3,7 +3,7 @@ import { botRequest, botStream, notifyOnce } from './api.js';
 import { appendToNotes, gatherContext, isChats, linkTargets, pinOf } from './assistant-gather.js';
 import { BringInApp } from './bring-in-app.js';
 import { conversationText, followUpQuery, historyFor, historyTokens } from './lib/assistant-chat.js';
-import { conversationOptions, latestTurns, threadFor, turnsToSend } from './lib/claude-conversations.js';
+import { caughtUp, conversationOptions, latestTurns, threadFor, turnsToSend } from './lib/claude-conversations.js';
 import { linkIndex, plainAnswer, resolveLink } from './lib/assistant-links.js';
 import { spellingMap } from './lib/assistant-notes.js';
 import { quickQuery, quickRequest, statusKey, answerBlocks, lineDir, textDir, formatUsage, nearBottom, sourcesLine, campaignVocabulary, localOptions, sourceTitles, askLocal, modelBadge, sceneTexts, followsEnd } from './lib/assistant-ui.js';
@@ -26,6 +26,8 @@ const ANSWER_LANGUAGES = [
   ['Polish', 'Polski (Polish)'],
 ];
 const POLL_MS = 2000;
+/** How often an open window looks for messages written in its conversation elsewhere. */
+const CATCH_UP_MS = 6000;
 const PART_CLASS = { label: 'squire-label', stage: 'squire-stage', speech: 'squire-speech', strong: 'squire-strong' };
 
 const LINK_ICON = { actor: 'fa-user', journal: 'fa-book-open', page: 'fa-file-lines' };
@@ -275,6 +277,9 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #conversations = [];
   /** Reading the connected conversation's history; a question waits for it. */
   #reading = null;
+  /** When the history was last asked for, and its state then: { id, at }; at is undefined on an older bot. */
+  #caughtUpAt = 0;
+  #historyState = null;
   /** The conversation the GM was told is open elsewhere, so nothing is saved in it. */
   #unsaved = null;
 
@@ -342,7 +347,10 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#loadConversations();
     this.#readHistory();
     this.#refresh();
-    this.#timer = setInterval(() => this.#refresh(), POLL_MS);
+    this.#timer = setInterval(() => {
+      this.#refresh();
+      this.#catchUp();
+    }, POLL_MS);
   }
 
   _onRender(context, options) {
@@ -840,16 +848,50 @@ export class AssistantApp extends HandlebarsApplicationMixin(ApplicationV2) {
         history = await botRequest('GET', `/api/assistant/conversations/${encodeURIComponent(id)}/history`);
         links = linkIndex(await linkTargets(getSetting('assistantPinned') ?? []).catch(() => []));
       } catch {
-        // An older bot, or none: the conversation goes on without showing what came before.
+        // No answer, or an older bot: #catchUp tries again.
         return;
       }
       if (!current()) return;
+      this.#historyState = { id, at: history.at };
     }
     turns = threadFor(turns, id, history).map((turn) => ({ links, ...turn }));
     this.#threadScroll = null;
     this.#paintThread();
     this.#paintSources();
     this.#paintModel();
+  }
+
+  /** Adds what was written in the connected conversation elsewhere, such as in Claude on a phone. */
+  async #catchUp() {
+    const id = connected()?.id;
+    const busy = () => this.#streaming || this.#reading || !this.rendered || this.minimized;
+    if (!id || busy() || Date.now() - this.#caughtUpAt < CATCH_UP_MS) return;
+    const known = this.#historyState?.id === id ? this.#historyState : null;
+    // An older bot can't say whether anything changed, and reading it all each time is too much.
+    if (known && !known.at) return;
+    this.#caughtUpAt = Date.now();
+    const before = turns;
+    try {
+      const history = await botRequest('GET', `/api/assistant/conversations/${encodeURIComponent(id)}/history${known ? `?since=${known.at}` : ''}`);
+      if (history.unchanged) return;
+      const next = caughtUp(before, id, history);
+      const links = next && linkIndex(await linkTargets(getSetting('assistantPinned') ?? []).catch(() => []));
+      // A question or another conversation came in between: look again next time.
+      if (busy() || turns !== before || connected()?.id !== id) return;
+      this.#historyState = { id, at: history.at };
+      if (!next) return;
+      const el = this.#answerEl();
+      const last = el?.lastElementChild;
+      // Show the new message, unless the GM scrolled up to read.
+      if (!last || last.getBoundingClientRect().top < el.getBoundingClientRect().bottom) this.#threadScroll = null;
+      else this.#threadScroll = el.scrollTop;
+      turns = next.map((turn) => (before.includes(turn) ? turn : { links, ...turn }));
+      this.#paintThread();
+      this.#paintSources();
+      this.#paintModel();
+    } catch {
+      // The bot is restarting or unreachable: the next time will do.
+    }
   }
 
   /** Fills the picker; without it (an older bot, or not set up) the assistant works as before. */

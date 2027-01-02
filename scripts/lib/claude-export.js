@@ -120,6 +120,20 @@ export function chatText(messages, max = MAX_CHARS) {
   return out.join('\n\n');
 }
 
+/** The conversation a chat was added as, from the bot's list ([{ id, title, start, length }]), or null: { id, title, grown }. */
+export function addedAs(chat, added) {
+  const longest = Math.max(0, ...added.map((a) => a.start.length));
+  const first = [];
+  for (let size = 0, n = 0; n < chat.messages.length && size < longest; n++) {
+    first.push(chat.messages[n]);
+    size += chat.messages[n].text.length;
+  }
+  const start = chatText(first, Infinity);
+  const found = added.filter((a) => a.start && start.startsWith(a.start));
+  const hit = found.find((a) => a.title === chat.name) ?? found[0];
+  return hit ? { id: hit.id, title: hit.title, grown: chatText(chat.messages, Infinity).length > hit.length } : null;
+}
+
 /** Chats whose name has the search text, then those that mention it. */
 export function matchChats(chats, query) {
   const q = String(query ?? '').trim().toLowerCase();
