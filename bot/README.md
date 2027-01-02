@@ -98,7 +98,7 @@ To enable it, add to `.env` (see `.env.example`), run `npm run register` to add 
 
 ## Squire in Claude (optional)
 
-Say "send this on Squire" in any Claude chat, also on your phone. Your message goes to one of your Claude conversations on the bot, Squire answers, and Claude shows that answer. Both are saved in the conversation, and an open assistant window in Foundry shows them within seconds. The journals, scene and story passages that Foundry sends with a question don't go along.
+Say "send this on Squire" in any Claude chat, also on your phone. Your message goes to one of your Claude conversations on the bot, Squire answers, and Claude shows that answer. Both are saved in the conversation, and an open assistant window in Foundry shows them within seconds. Each message also brings what the bot already has from Foundry, even when Foundry is closed: the linked characters, who is on the shared map, and rules the message names in full (like "Force Barrage"). Your journals are not on the bot, so they don't go along.
 
 You need the live assistant with `ASSISTANT_CLAUDE_FOLDERS` set and at least one conversation, a domain name that points to your home (a free [DuckDNS](https://www.duckdns.org) one works), and a router where you can forward a port. Claude's servers contact the bot, not your phone, and only on port 443. The bot's computer has to be on.
 
@@ -144,12 +144,28 @@ You need the live assistant with `ASSISTANT_CLAUDE_FOLDERS` set and at least one
 
 5. **Use it.** In a Claude chat, write: *Send this on Squire, in the Dana conversation: I open the door.* Choose **Allow always** when Claude asks for permission. To go on without repeating it, add: *From now on, send every message of mine there until I say stop.*
 
+   Squire remembers the conversation used last, so you only name one to switch. To pick from a list, write *show my Squire conversations* and tap one.
+
+6. **Pictures (optional).** With [ComfyUI](https://www.comfy.org) on the bot's computer, you can ask in Claude: *Make a picture on Squire of the old mill at night.* In ComfyUI, open a workflow that makes a picture and save it with **Export (API)**. In that file, replace the description with `%prompt%` and the seed's number with `"%seed%"` (with the quotes). Then add to `.env` and restart the bot:
+
+   ```
+   COMFY_URL=http://127.0.0.1:8188
+   COMFY_WORKFLOW=C:\path\to\workflow.json
+   ```
+
+   ComfyUI has to be running when you ask. Claude gets a smaller copy; the full picture stays in ComfyUI's output folder.
+
+Claude shows the answer in a card, with a **Copy scene** button under the scene for the players that leaves out the notes for you. If you connected Squire before the card existed, remove the connector in Claude and add it again.
+
 If it doesn't work:
 - **Claude can't connect:** the port isn't open, your internet provider blocks 443, or your router hides where a connection came from. To check the last one, take out the `remote_ip` line for a moment; the key still protects it.
-- **It asks which conversation you mean:** use the whole name, as shown in the assistant window's picker.
+- **It asks which conversation you mean:** tap one in the card, or use the whole name, as shown in the assistant window's picker.
+- **The characters are out of date:** open Foundry for a moment as GM, so that it syncs. The answer sees the time of the last sync.
+- **There are no pictures:** the bot's log says why when it starts. In Claude, remove the connector and add it again if it was there before you turned pictures on.
 - **Claude doesn't use Squire:** turn the connector on in that chat's tools menu.
 - **The answer wasn't saved:** the conversation is open in Claude's Code tab. Close it there.
-- **It is slow:** Claude writes out Squire's whole answer again, so a long answer takes about twice as long. If Squire needs more than three minutes, Claude is told to ask for the answer again, and your message isn't sent twice.
+- **There is no card:** ask Claude to write the answer out. Apps that can't show cards get the answer as text.
+- **It is slow:** a long answer takes Squire a minute or more, and the card comes when it is finished. If Squire needs more than three minutes, Claude is told to ask for the answer again, and your message isn't sent twice.
 
 To stop, remove the port forward, or take `CONNECTOR_KEY` out of `.env` and restart the bot.
 ## Hosting notes

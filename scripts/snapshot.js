@@ -1,6 +1,7 @@
 import { getSetting } from './settings.js';
 import { getAdapter } from './adapters/index.js';
 import { discordIds } from './lib/mapping.js';
+import { sheetText } from './lib/actor-sheet.js';
 import { kingdomSnapshot } from './adapters/pf2e-kingdom.js';
 
 function absoluteUrl(path) {
@@ -43,7 +44,13 @@ export async function buildSnapshot() {
     } catch (err) {
       console.error(`squire | could not read rolls for ${actor.name}`, err);
     }
-    actors.push({ actorId: actor.id, name: actor.name, img: absoluteUrl(actor.img), ownerDiscordId: String(row.discordId).trim(), rollables, ...(adapter.actorExtras?.(actor) ?? {}) });
+    let sheet = '';
+    try {
+      sheet = sheetText(actor);
+    } catch (err) {
+      console.error(`squire | could not read the sheet of ${actor.name}`, err);
+    }
+    actors.push({ actorId: actor.id, name: actor.name, img: absoluteUrl(actor.img), ownerDiscordId: String(row.discordId).trim(), rollables, sheet, ...(adapter.actorExtras?.(actor) ?? {}) });
   }
   let kingdom = null;
   if (game.system.id === 'pf2e') {

@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import { Client, Events, GatewayIntentBits, REST, Routes } from 'discord.js';
 import { loadConfig, loadDotEnv, insideFoundryModule } from './config.js';
@@ -9,6 +10,9 @@ import { createHandlers } from './handlers.js';
 import { canReadMessages } from './typed-rolls.js';
 import { readAssistantConfig, startAssistant } from './assistant/startup.js';
 import { connectorConfig, createConnector } from './connector.js';
+import { openChoice } from './connector-choice.js';
+import { foundryContext } from './connector-foundry.js';
+import { comfyConfig, createPainter } from './comfy.js';
 
 if (insideFoundryModule(process.cwd()) && process.env.ALLOW_INSIDE_FOUNDRY !== '1') {
   console.error(
@@ -74,7 +78,18 @@ try {
   if (ccfg && assistant) {
     // With several campaigns it can't tell whose table talk to send along.
     const world = () => (store.listSnapshots().length === 1 ? store.listSnapshots()[0].worldId : '');
-    connector = createConnector({ assistant, key: ccfg.key, world });
+    const foundry = (question) => {
+      const id = world();
+      return foundryContext({ snapshot: store.getSnapshot(id), scene: maps.get(id), entries: search.entries(id), question });
+    };
+    let painter = null;
+    try {
+      const comfy = comfyConfig(process.env);
+      if (comfy) painter = createPainter({ url: comfy.url, workflow: await fs.readFile(comfy.file, 'utf8') });
+    } catch (err) {
+      console.warn(`[squire] Pictures are off: ${err?.message ?? err}`);
+    }
+    connector = createConnector({ assistant, key: ccfg.key, world, foundry, painter, choice: await openChoice(config.dataDir) });
     await connector.listen({ port: ccfg.port, host: '127.0.0.1' });
     console.log(`[squire] Claude connector on 127.0.0.1:${ccfg.port}/mcp`);
   }
