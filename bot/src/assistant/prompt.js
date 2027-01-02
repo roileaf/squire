@@ -98,6 +98,7 @@ const FOLLOW_UP_NOTE = '(This is a follow-up: take what "he", "that" or "more" r
 const resumedPrompt = ({ root, files }) => [
   "You are continuing the game master's own conversation with Claude, from inside their virtual tabletop. Answer the new message as the next message of that conversation, doing the job you have been doing there.",
   '- Keep the form of your answers there: the same parts in the same order, the same length and level of detail, the same language, voice and Markdown. If they open with a written scene for a player and end with notes for the game master, do that again. Do not answer with a plan, advice or a request for a roll where they would have a written scene. Only a message that asks for something else gets another form.',
+  '- Start every line of a scene for the players with "> ", also the empty lines between its paragraphs and a closing question to the players, even when your latest answers in the conversation did not. Their window puts a copy button on those lines. Notes for the game master are never marked that way.',
   '- The project instructions (CLAUDE.md) and what the game master asked for in the conversation stay in force; where they differ, what the conversation settled on wins.',
   '- A message may be what a player wrote, passed on by the game master. Treat it as it was treated there.',
   files.length

@@ -158,7 +158,7 @@ export function answerBlocks(text) {
   const blocks = [];
   let list = null;
   let table = null;
-  for (const source of trimOpenLink(text).split(/\r?\n/)) {
+  for (const source of markScene(trimOpenLink(text)).split(/\r?\n/)) {
     // "> " marks a passage for the players, "---" only separates.
     const quote = /^\s*>/.test(source) ? { quote: true } : {};
     const raw = source.replace(/^\s*>\s?/, '');
@@ -187,11 +187,26 @@ export function answerBlocks(text) {
   return blocks;
 }
 
+// The heading of the notes only the GM sees, on a line of its own: "**בשבילך בלבד:**", "## For the GM only".
+const GM_NOTES_RE = /^\s*(?:#+\s*|\*\*)(?:רק\s+)?(?:בשבילך|בשביל המנחה|לעיניך|for you|for the gm|gm only|gm notes)(?![\p{L}\d])[^.,]{0,20}$/iu;
+
+/** The answer with its passage for the players marked with "> ", when the model wrote a scene and forgot the marks. */
+function markScene(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const notes = lines.findIndex((l) => GM_NOTES_RE.test(l));
+  if (notes < 0 || lines.some((l) => /^\s*>/.test(l))) return text;
+  const isText = (l) => l.trim() && !/^\s*-{3,}\s*$/.test(l);
+  const scene = lines.slice(0, notes).filter(isText);
+  // One line is a reply to the GM ("Got it."), and a list is a plan: neither is a scene.
+  if (scene.length < 2 || scene.some((l) => LIST_RE.test(l))) return text;
+  return lines.map((l, i) => (i < notes && isText(l) ? `> ${l}` : l)).join('\n');
+}
+
 /** The text of each passage for the players (runs of "> " lines), in the order answerBlocks shows them. */
 export function sceneTexts(text) {
   const scenes = [];
   let open = null;
-  for (const line of plainAnswer(text).split(/\r?\n/)) {
+  for (const line of markScene(plainAnswer(text)).split(/\r?\n/)) {
     const quoted = /^\s*>/.test(line);
     const said = line.replace(/^\s*>\s?/, '').trimEnd();
     const blank = !said.trim() || /^\s*-{3,}\s*$/.test(said);

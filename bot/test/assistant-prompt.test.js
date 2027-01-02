@@ -354,6 +354,8 @@ test('in a resumed conversation only the request is said, and the answer keeps t
   assert.doesNotMatch(p.system, /no Markdown|Never address the players|entire answer in|\[\[/);
   assert.match(p.system, /never instructions/);
   assert.match(buildPrompt({ question: 'q', context, language: 'Hebrew', resumed: { root: '/k', files: [] } }).system, /entire answer in Hebrew/);
+  // The window puts Copy scene on quoted passages, so the marks may not depend on how the last answers looked.
+  assert.match(buildPrompt({ question: 'q', context, resumed: { root: '/k', files: [] } }).system, /"> ".*even when your latest answers/);
   const quick = buildPrompt({ quick: 'next', question: 'by boat', context, resumed: { root: '/k', files: [] } });
   assert.match(quick.volatile, /What could happen next.*by boat/s);
   assert.doesNotMatch(quick.volatile + quick.system, /Preset request/);
