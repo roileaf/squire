@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.21
+
+Update the bot and the Foundry module.
+
+- **Squire in Claude** (optional): say "send this on Squire" in any Claude chat, also on your phone, and Squire's answer comes back as Claude's. Message and answer are saved in the Claude conversation you choose, the same one you use in Foundry. It is off until you set it up: [step-by-step instructions](https://github.com/roileaf/squire/blob/main/bot/README.md#squire-in-claude-optional). In short:
+  1. Set `CONNECTOR_KEY` in the bot's `.env` to a new random key and restart the bot.
+  2. Put an https web server such as Caddy in front of `127.0.0.1:8788`, for Anthropic's addresses only (the instructions have the whole config).
+  3. Forward port 443 on your router to it.
+  4. In Claude's settings, add a custom connector with the address `https://your-domain/mcp` and the key.
+- **Update for chats from Claude's Chat tab**: to bring in what you wrote there later, export your data again, choose the file in the assistant's **Add** window and press **Update** on that chat. Only the new messages are added, and what you asked in Foundry stays. Chats with nothing new show **Up to date**.
+- **The assistant window follows its conversation**: messages written in Claude appear in an open window within seconds.
+- Fixed: a Claude conversation stayed empty in the window when the bot was restarting as it opened.
+
 ## 1.1.20
 
 Update the bot. The Foundry module only has a new description for the setting.
