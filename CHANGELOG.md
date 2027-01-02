@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.22
+
+Update the bot and the Foundry module.
+
+- Fixed: **Copy scene** was missing on some answers in a Claude conversation. Claude sometimes left out the marks that show which part is for the players, mostly after answers that were only notes for the GM. It is now told to always mark them.
+- The assistant window also recognises a scene without marks when notes for the GM follow it ("For you only:", "בשבילך בלבד:"), so answers you already have get the button too.
+
 ## 1.1.21
 
 Update the bot and the Foundry module.
